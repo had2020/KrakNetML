@@ -1,9 +1,10 @@
 [package]
-name = "NueralBinarizedRS"
+name = "krak_net_ml"
 version = "0.0.1"
 edition = "2024"
 
 [dependencies]
+# TODO! put this all under features with cfg scopes for said funcs.
 input_method = "0.1.0"
 rand = "0.10.3"
 serde = { version = "1.0.229", features = ["derive"] }
