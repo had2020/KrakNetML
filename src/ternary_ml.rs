@@ -211,3 +211,96 @@ impl<const IN_CHUNKS: usize, const OUT_NEURONS: usize, const OUT_CHUNKS: usize>
         }
     }
 }
+
+#[repr(C, align(64))]
+pub struct TrinarizedScratchpadLayer<
+    const IN_CHUNKS: usize,
+    const OUT_NEURONS: usize,
+    const OUT_CHUNKS: usize,
+> {
+    pub mem_pos: [[u64; OUT_CHUNKS]; OUT_NEURONS],
+    pub mem_neg: [[u64; OUT_CHUNKS]; OUT_NEURONS],
+
+    pub w_gate_pos: [[u64; OUT_CHUNKS]; OUT_NEURONS],
+    pub w_gate_neg: [[u64; OUT_CHUNKS]; OUT_NEURONS],
+    pub gate_thresh: [i32; OUT_NEURONS],
+    pub read_thresh: [i32; OUT_NEURONS],
+}
+
+#[inline(always)]
+#[allow(dead_code)]
+fn slot_dot<const OUT_CHUNKS: usize>(
+    in_pos: &[u64; OUT_CHUNKS],
+    in_neg: &[u64; OUT_CHUNKS],
+    slot_pos: &[u64; OUT_CHUNKS],
+    slot_neg: &[u64; OUT_CHUNKS],
+) -> i32 {
+    let mut same = 0i32;
+    let mut diff = 0i32;
+    for c in 0..OUT_CHUNKS {
+        same += (slot_pos[c] & in_pos[c]).count_ones() as i32;
+        same += (slot_neg[c] & in_neg[c]).count_ones() as i32;
+        diff += (slot_pos[c] & in_neg[c]).count_ones() as i32;
+        diff += (slot_neg[c] & in_pos[c]).count_ones() as i32;
+    }
+    same - diff
+}
+
+#[inline(always)]
+fn ge_mask(val: i32, threshold: i32) -> u64 {
+    (val >= threshold) as u64
+}
+
+impl<const IN_CHUNKS: usize, const OUT_NEURONS: usize, const OUT_CHUNKS: usize>
+    TrinarizedScratchpadLayer<IN_CHUNKS, OUT_NEURONS, OUT_CHUNKS>
+{
+    pub fn forward(
+        &mut self,
+        in_pos: &[u64; OUT_CHUNKS],
+        in_neg: &[u64; OUT_CHUNKS],
+        out_pos: &mut [u64; OUT_CHUNKS],
+        out_neg: &mut [u64; OUT_CHUNKS],
+    ) {
+        let mut acc_pos = [0u64; OUT_CHUNKS];
+        let mut acc_neg = [0u64; OUT_CHUNKS];
+
+        for s in 0..OUT_NEURONS {
+            let r_score = slot_dot(in_pos, in_neg, &self.mem_pos[s], &self.mem_neg[s]);
+            let r_mask = ge_mask(r_score, self.read_thresh[s]);
+
+            for c in 0..OUT_CHUNKS {
+                acc_pos[c] |= self.mem_pos[s][c] & r_mask;
+                acc_neg[c] |= self.mem_neg[s][c] & r_mask;
+            }
+        }
+
+        for c in 0..OUT_CHUNKS {
+            let conflict = acc_pos[c] & acc_neg[c];
+            out_pos[c] = acc_pos[c] & !conflict;
+            out_neg[c] = acc_neg[c] & !conflict;
+        }
+
+        for s in 0..OUT_NEURONS {
+            let w_score = slot_dot(in_pos, in_neg, &self.w_gate_pos[s], &self.w_gate_neg[s]);
+            let w_mask = ge_mask(w_score, self.gate_thresh[s]);
+
+            for c in 0..OUT_CHUNKS {
+                let np = (self.mem_pos[s][c] & !w_mask) | (in_pos[c] & w_mask);
+                let nn = (self.mem_neg[s][c] & !w_mask) | (in_neg[c] & w_mask);
+                let conflict = np & nn;
+                self.mem_pos[s][c] = np & !conflict;
+                self.mem_neg[s][c] = nn & !conflict;
+            }
+        }
+    }
+
+    /// reset the memory slots to zero when new sequences required
+    pub fn reset(&mut self) {
+        for s in 0..OUT_NEURONS {
+            for c in 0..OUT_CHUNKS {
+                self.mem_pos[s][c] = 0;
+                self.mem_neg[s][c] = 0;
+            }
+        }
+    }
+}
