@@ -1,41 +1,122 @@
+//! Binary Straight-Through Estimator (STE) neural network layer.
+//!
+//! This module implements a binary weight layer with STE-based backpropagation,
+//! supporting evolutionary mutation and duplication for neuro-evolution.
+//!
+//! # Architecture
+//!
+//! The binary STE layer uses two parallel representations:
+//! - **Forward weights** (`FWD`): Binary weights stored as `u64` bitmasks, each representing
+//!   64 individual synapses. Used for forward pass computation.
+//! - **Shadow weights** (`SHADOW`): Fixed-point signed `i32` weights (64 bits per weight),
+//!   used for gradient approximation during backpropagation via STE.
+//!
+//! The forward pass uses XNOR-popcount: for each neuron, the input pattern is compared
+//! against each weight vector using XNOR (equivalent to `!(x ^ w)`) and counted via
+//! `count_ones()`. The neuron fires when the count meets or exceeds its threshold.
+//!
+//! Backward pass via STE:
+//! - Shadow thresholds are adjusted by the error signal scaled by learning rate.
+//! - Shadow weights are updated using the input direction to propagate error.
+//! - Thresholds are clamped to `[CLAMP_MIN, CLAMP_MAX]` during updates.
+//! - Binary weights are quantized from shadow weights via sign bit extraction.
+
 use crate::prng_helpers::*;
 use std::alloc::{Layout, alloc, handle_alloc_error};
 use std::mem::MaybeUninit;
 use std::ptr;
 
+// ============================================================================
+// CONSTANTS
+// ============================================================================
+
+/// Fixed-point shift width for 16-bit fractional precision.
+/// The value `1 << FP_SHIFT` represents one unit in fixed-point arithmetic.
+/// This maps to approximately `1.0` when scaling floating-point values.
 pub const FP_SHIFT: u32 = 16;
+
+/// One unit in fixed-point representation (binary `0b1` followed by 16 zeros).
 pub const FP_ONE: i32 = 1 << FP_SHIFT;
+
+/// Maximum clamp value for weight updates (`CLAMP_MAX = FP_ONE + FP_ONE/2`).
 pub const CLAMP_MAX: i32 = FP_ONE + (FP_ONE >> 1);
+
+/// Minimum clamp value for weight updates (`CLAMP_MIN = -CLAMP_MAX`).
 pub const CLAMP_MIN: i32 = -CLAMP_MAX;
 
+// ============================================================================
+// FORWARD LAYER STRUCTURES
+// ============================================================================
+
+/// Binary forward layer with aligned weights and thresholds.
+///
+/// Uses `#[repr(C, align(64))]` for cache-line residency. The `weights` field
+/// stores binary weights where each row represents a neuron's connections to
+/// `IN_CHUNKS` input chunks (64-bit words). Each neuron has a corresponding
+/// threshold stored in `thresholds`.
 #[repr(C, align(64))]
 pub struct ForwardSTELayer<
     const IN_CHUNKS: usize,
     const OUT_NEURONS: usize,
     const OUT_CHUNKS: usize,
 > {
+    /// Binary weights: `[OUT_NEURONS][IN_CHUNKS]` of `u64` bitmasks.
+    /// Each `weights[n][c]` is a bitmask representing neuron `n`'s connections to
+    /// input chunk `c`.
     pub weights: [[u64; IN_CHUNKS]; OUT_NEURONS],
+    /// Thresholds for each neuron: `[OUT_NEURONS]` of `u32`.
+    /// A neuron fires when the XNOR-popcount of its input matches its threshold.
     pub thresholds: [u32; OUT_NEURONS],
 }
 
+/// Training state for shadow weights and thresholds.
+///
+/// Shadow weights use fixed-point `i32` values to approximate the gradient of
+/// the binary step function during backpropagation via the Straight-Through Estimator.
+/// Shadow thresholds track the effective threshold during training.
 #[repr(C, align(64))]
 pub struct TrainSTEState<const IN_CHUNKS: usize, const OUT_NEURONS: usize> {
+    /// Shadow weights: `[OUT_NEURONS][IN_CHUNKS][64]` of `i32`.
+    /// Each neuron has a shadow weight per chunk, with 64 fixed-point values per bit.
+    /// Used for gradient approximation during STE backward pass.
     pub shadow_weights: [[[i32; 64]; IN_CHUNKS]; OUT_NEURONS],
+    /// Shadow thresholds: `[OUT_NEURONS]` of `i32`.
+    /// Fixed-point shadow thresholds adjusted during backpropagation.
     pub shadow_thresholds: [i32; OUT_NEURONS],
 }
 
+/// Binary Straight-Through Estimator (STE) layer.
+///
+/// Combines forward layer weights and training shadow state for
+/// neuro-evolutionary training and binary weight optimization.
+///
+/// # Initialization
+///
+/// `new()` initializes weights using `splitmix64` PRNG and creates shadow weights
+/// from the binary weight bits. Thresholds are set to `IN_CHUNKS * 32` as a reasonable
+/// initial value.
 pub struct BinarizedSTELayer<
     const IN_CHUNKS: usize,
     const OUT_NEURONS: usize,
     const OUT_CHUNKS: usize,
 > {
+    /// Forward weights and thresholds.
     pub fwd: ForwardSTELayer<IN_CHUNKS, OUT_NEURONS, OUT_CHUNKS>,
+    /// Training shadow state for STE backward pass.
     pub train: Box<TrainSTEState<IN_CHUNKS, OUT_NEURONS>>,
 }
 
 impl<const IN_CHUNKS: usize, const OUT_NEURONS: usize, const OUT_CHUNKS: usize>
     BinarizedSTELayer<IN_CHUNKS, OUT_NEURONS, OUT_CHUNKS>
 {
+    /// Creates a new binary STE layer with random initial weights.
+    ///
+    /// # Arguments
+    /// - `seed`: mutable reference to a `u64` PRNG seed for weight initialization.
+    ///
+    /// # Panics
+    /// Asserts that `OUT_NEURONS == OUT_CHUNKS * 64` (i.e., each output chunk contains
+    /// exactly 64 neurons).
     pub fn new(seed: &mut u64) -> Self {
         const {
             assert!(
@@ -76,6 +157,14 @@ impl<const IN_CHUNKS: usize, const OUT_NEURONS: usize, const OUT_CHUNKS: usize>
         }
     }
 
+    /// Forward pass through the layer.
+    ///
+    /// Computes the XNOR-popcount between input patterns and weight vectors for each neuron.
+    /// A neuron fires (outputs `1`) when the XNOR-popcount meets or exceeds its threshold.
+    ///
+    /// # Arguments
+    /// - `inputs`: input chunk array of size `[IN_CHUNKS]`.
+    /// - `outputs`: mutable output chunk array of size `[OUT_CHUNKS]`.
     #[inline(always)]
     pub fn forward(&self, inputs: &[u64; IN_CHUNKS], outputs: &mut [u64; OUT_CHUNKS]) {
         for out_c in 0..OUT_CHUNKS {
@@ -112,6 +201,18 @@ impl<const IN_CHUNKS: usize, const OUT_NEURONS: usize, const OUT_CHUNKS: usize>
         }
     }
 
+    /// Backward pass using Straight-Through Estimator (STE).
+    ///
+    /// Updates shadow weights and thresholds using the error signal from the next layer.
+    /// The shadow threshold is adapted based on the output error, and shadow weights
+    /// are updated via the input direction multiplied by the learning rate.
+    ///
+    /// # Arguments
+    /// - `inputs`: input chunk array of size `[IN_CHUNKS]`.
+    /// - `output_errors`: error signal per neuron of size `[OUT_NEURONS]`, fixed-point.
+    /// - `prev_layer_errors`: optional mutable reference to `[i32]` for propagating errors
+    ///   to the previous layer's shadow weights.
+    /// - `learning_rate_fp`: learning rate in fixed-point representation.
     pub fn backward_ste(
         &mut self,
         inputs: &[u64; IN_CHUNKS],
@@ -167,6 +268,15 @@ impl<const IN_CHUNKS: usize, const OUT_NEURONS: usize, const OUT_CHUNKS: usize>
         }
     }
 
+    /// Mutates layer weights and thresholds using evolutionary mutation.
+    ///
+    /// Uses `xorshift64` PRNG to generate mutation masks that are XORed with weights,
+    /// and optionally adjusts thresholds based on the PRNG direction.
+    ///
+    /// # Arguments
+    /// - `prng`: initial PRNG state value.
+    /// - `mutation_rate`: controls the mutation probability via `leading_zeros`.
+    ///   Larger values result in fewer mutations.
     #[inline(always)]
     pub fn mutate(&mut self, prng: u64, mutation_rate: u64) {
         if mutation_rate == 0 {
@@ -233,6 +343,11 @@ impl<const IN_CHUNKS: usize, const OUT_NEURONS: usize, const OUT_CHUNKS: usize>
         }
     }
 
+    /// Creates a duplicate of this layer by copying both forward weights and training state.
+    ///
+    /// Allocates shadow state on the heap using `std::alloc::alloc` and copies the
+    /// forward weights via `ptr::copy_nonoverlapping`. Suitable for neuro-evolutionary
+    /// population management where layer duplication is needed.
     #[inline]
     pub fn duplicate(&self) -> Self {
         let layout = Layout::new::<TrainSTEState<IN_CHUNKS, OUT_NEURONS>>();
