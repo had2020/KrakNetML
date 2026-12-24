@@ -26,10 +26,6 @@ use std::alloc::{Layout, alloc, handle_alloc_error};
 use std::mem::MaybeUninit;
 use std::ptr;
 
-// ============================================================================
-// CONSTANTS
-// ============================================================================
-
 /// Fixed-point shift width for 16-bit fractional precision.
 /// The value `1 << FP_SHIFT` represents one unit in fixed-point arithmetic.
 /// This maps to approximately `1.0` when scaling floating-point values.
@@ -43,10 +39,6 @@ pub const CLAMP_MAX: i32 = FP_ONE + (FP_ONE >> 1);
 
 /// Minimum clamp value for weight updates (`CLAMP_MIN = -CLAMP_MAX`).
 pub const CLAMP_MIN: i32 = -CLAMP_MAX;
-
-// ============================================================================
-// FORWARD LAYER STRUCTURES
-// ============================================================================
 
 /// Binary forward layer with aligned weights and thresholds.
 ///
@@ -90,8 +82,6 @@ pub struct TrainSTEState<const IN_CHUNKS: usize, const OUT_NEURONS: usize> {
 /// Combines forward layer weights and training shadow state for
 /// neuro-evolutionary training and binary weight optimization.
 ///
-/// # Initialization
-///
 /// `new()` initializes weights using `splitmix64` PRNG and creates shadow weights
 /// from the binary weight bits. Thresholds are set to `IN_CHUNKS * 32` as a reasonable
 /// initial value.
@@ -110,13 +100,7 @@ impl<const IN_CHUNKS: usize, const OUT_NEURONS: usize, const OUT_CHUNKS: usize>
     BinarizedSTELayer<IN_CHUNKS, OUT_NEURONS, OUT_CHUNKS>
 {
     /// Creates a new binary STE layer with random initial weights.
-    ///
-    /// # Arguments
-    /// - `seed`: mutable reference to a `u64` PRNG seed for weight initialization.
-    ///
-    /// # Panics
-    /// Asserts that `OUT_NEURONS == OUT_CHUNKS * 64` (i.e., each output chunk contains
-    /// exactly 64 neurons).
+    /// `seed`: mutable reference to a `u64` PRNG seed for weight initialization.
     pub fn new(seed: &mut u64) -> Self {
         const {
             assert!(
@@ -157,14 +141,11 @@ impl<const IN_CHUNKS: usize, const OUT_NEURONS: usize, const OUT_CHUNKS: usize>
         }
     }
 
-    /// Forward pass through the layer.
-    ///
     /// Computes the XNOR-popcount between input patterns and weight vectors for each neuron.
     /// A neuron fires (outputs `1`) when the XNOR-popcount meets or exceeds its threshold.
     ///
-    /// # Arguments
-    /// - `inputs`: input chunk array of size `[IN_CHUNKS]`.
-    /// - `outputs`: mutable output chunk array of size `[OUT_CHUNKS]`.
+    /// `inputs`: input chunk array of size `[IN_CHUNKS]`.
+    /// `outputs`: mutable output chunk array of size `[OUT_CHUNKS]`.
     #[inline(always)]
     pub fn forward(&self, inputs: &[u64; IN_CHUNKS], outputs: &mut [u64; OUT_CHUNKS]) {
         for out_c in 0..OUT_CHUNKS {
@@ -203,16 +184,11 @@ impl<const IN_CHUNKS: usize, const OUT_NEURONS: usize, const OUT_CHUNKS: usize>
 
     /// Backward pass using Straight-Through Estimator (STE).
     ///
-    /// Updates shadow weights and thresholds using the error signal from the next layer.
-    /// The shadow threshold is adapted based on the output error, and shadow weights
-    /// are updated via the input direction multiplied by the learning rate.
-    ///
-    /// # Arguments
-    /// - `inputs`: input chunk array of size `[IN_CHUNKS]`.
-    /// - `output_errors`: error signal per neuron of size `[OUT_NEURONS]`, fixed-point.
-    /// - `prev_layer_errors`: optional mutable reference to `[i32]` for propagating errors
-    ///   to the previous layer's shadow weights.
-    /// - `learning_rate_fp`: learning rate in fixed-point representation.
+    /// `inputs`: input chunk array of size `[IN_CHUNKS]`.
+    /// `output_errors`: error signal per neuron of size `[OUT_NEURONS]`, fixed-point.
+    /// `prev_layer_errors`: optional mutable reference to `[i32]` for propagating errors
+    /// to the previous layer's shadow weights.
+    /// `learning_rate_fp`: learning rate in fixed-point representation.
     pub fn backward_ste(
         &mut self,
         inputs: &[u64; IN_CHUNKS],
@@ -269,14 +245,9 @@ impl<const IN_CHUNKS: usize, const OUT_NEURONS: usize, const OUT_CHUNKS: usize>
     }
 
     /// Mutates layer weights and thresholds using evolutionary mutation.
-    ///
     /// Uses `xorshift64` PRNG to generate mutation masks that are XORed with weights,
-    /// and optionally adjusts thresholds based on the PRNG direction.
-    ///
-    /// # Arguments
-    /// - `prng`: initial PRNG state value.
-    /// - `mutation_rate`: controls the mutation probability via `leading_zeros`.
-    ///   Larger values result in fewer mutations.
+    ///`mutation_rate`: controls the mutation probability via `leading_zeros`.
+    /// Larger values result in fewer mutations.
     #[inline(always)]
     pub fn mutate(&mut self, prng: u64, mutation_rate: u64) {
         if mutation_rate == 0 {
@@ -344,10 +315,8 @@ impl<const IN_CHUNKS: usize, const OUT_NEURONS: usize, const OUT_CHUNKS: usize>
     }
 
     /// Creates a duplicate of this layer by copying both forward weights and training state.
-    ///
-    /// Allocates shadow state on the heap using `std::alloc::alloc` and copies the
-    /// forward weights via `ptr::copy_nonoverlapping`. Suitable for neuro-evolutionary
-    /// population management where layer duplication is needed.
+    /// Suitable for neuro-evolutionary population management
+    /// across multiple threads where layer duplication is needed for a new thread.
     #[inline]
     pub fn duplicate(&self) -> Self {
         let layout = Layout::new::<TrainSTEState<IN_CHUNKS, OUT_NEURONS>>();
