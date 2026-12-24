@@ -29,21 +29,20 @@ use std::ptr;
 /// Fixed-point shift width for 16-bit fractional precision.
 /// The value `1 << FP_SHIFT` represents one unit in fixed-point arithmetic.
 /// This maps to approximately `1.0` when scaling floating-point values.
-pub const FP_SHIFT: u32 = 16;
+const FP_SHIFT: u32 = 16;
 
 /// One unit in fixed-point representation (binary `0b1` followed by 16 zeros).
-pub const FP_ONE: i32 = 1 << FP_SHIFT;
+const FP_ONE: i32 = 1 << FP_SHIFT;
 
 /// Maximum clamp value for weight updates (`CLAMP_MAX = FP_ONE + FP_ONE/2`).
-pub const CLAMP_MAX: i32 = FP_ONE + (FP_ONE >> 1);
+const CLAMP_MAX: i32 = FP_ONE + (FP_ONE >> 1);
 
 /// Minimum clamp value for weight updates (`CLAMP_MIN = -CLAMP_MAX`).
-pub const CLAMP_MIN: i32 = -CLAMP_MAX;
+const CLAMP_MIN: i32 = -CLAMP_MAX;
 
 /// Binary forward layer with aligned weights and thresholds.
 ///
-/// Uses `#[repr(C, align(64))]` for cache-line residency. The `weights` field
-/// stores binary weights where each row represents a neuron's connections to
+/// Stores binary weights where each row represents a neuron's connections to
 /// `IN_CHUNKS` input chunks (64-bit words). Each neuron has a corresponding
 /// threshold stored in `thresholds`.
 #[repr(C, align(64))]
@@ -52,11 +51,8 @@ pub struct ForwardSTELayer<
     const OUT_NEURONS: usize,
     const OUT_CHUNKS: usize,
 > {
-    /// Binary weights: `[OUT_NEURONS][IN_CHUNKS]` of `u64` bitmasks.
-    /// Each `weights[n][c]` is a bitmask representing neuron `n`'s connections to
-    /// input chunk `c`.
+    /// Each `weights[n][c]` is a bitmask representing neuron `n`'s connections to input chunk `c`.
     pub weights: [[u64; IN_CHUNKS]; OUT_NEURONS],
-    /// Thresholds for each neuron: `[OUT_NEURONS]` of `u32`.
     /// A neuron fires when the XNOR-popcount of its input matches its threshold.
     pub thresholds: [u32; OUT_NEURONS],
 }
@@ -68,7 +64,6 @@ pub struct ForwardSTELayer<
 /// Shadow thresholds track the effective threshold during training.
 #[repr(C, align(64))]
 pub struct TrainSTEState<const IN_CHUNKS: usize, const OUT_NEURONS: usize> {
-    /// Shadow weights: `[OUT_NEURONS][IN_CHUNKS][64]` of `i32`.
     /// Each neuron has a shadow weight per chunk, with 64 fixed-point values per bit.
     /// Used for gradient approximation during STE backward pass.
     pub shadow_weights: [[[i32; 64]; IN_CHUNKS]; OUT_NEURONS],
@@ -81,10 +76,6 @@ pub struct TrainSTEState<const IN_CHUNKS: usize, const OUT_NEURONS: usize> {
 ///
 /// Combines forward layer weights and training shadow state for
 /// neuro-evolutionary training and binary weight optimization.
-///
-/// `new()` initializes weights using `splitmix64` PRNG and creates shadow weights
-/// from the binary weight bits. Thresholds are set to `IN_CHUNKS * 32` as a reasonable
-/// initial value.
 pub struct BinarizedSTELayer<
     const IN_CHUNKS: usize,
     const OUT_NEURONS: usize,

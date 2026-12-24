@@ -1,4 +1,4 @@
-//! KrakNetML — Zero-dependency neural network framework for Rust.
+//! KrakNetML Zero-dependency neural network framework for Rust.
 //!
 //! KrakNetML is a bitwise neural network framework that operates entirely on
 //! discrete integer arithmetic, using XNOR-style population counts, dual-bitplane
@@ -7,9 +7,9 @@
 //! # Architecture
 //!
 //! All neural layers use compile-time const generics to determine layer dimensions at compile time:
-//! - `IN_CHUNKS` — number of input chunks (64-bit words) feeding into each neuron
-//! - `OUT_NEURONS` — total number of output neurons (must equal `OUT_CHUNKS * 64`)
-//! - `OUT_CHUNKS` — number of output chunks (packed into `u64` bitfields)
+//! - `IN_CHUNKS` number of input chunks (64-bit words) feeding into each neuron
+//! - `OUT_NEURONS` total number of output neurons (must equal `OUT_CHUNKS * 64`)
+//! - `OUT_CHUNKS` number of output chunks (packed into `u64` bitfields)
 //!
 //! Core principles:
 //! - **Zero external dependencies**: No external crates. Uses only `std` for allocation and I/O.
@@ -20,12 +20,12 @@
 //!
 //! # Modules
 //!
-//! - `binary_encoding` — Fixed-point constants, thermometer encoding, dual-bitplane encoding.
-//! - `ternary_encoding` — 2-bit packed trinary encoding/decoding, bitfield/tritfield operations.
-//! - `ternary_ml` — Core neural layers (spiking, attention, scratchpad) and mutation functions.
-//! - `binary_ste_ml` — Binary STE layer with shadow weights, backward propagation, and mutation.
-//! - `prng_helpers` — PRNG (`splitmix64`, `xorshift64`), cycle-count timers, stack pointer access.
-//! - `fs_net_helpers` — File I/O and TCP network transport for model persistence.
+//! - `binary_encoding` Fixed-point constants, thermometer encoding, dual-bitplane encoding.
+//! - `ternary_encoding` 2-bit packed trinary encoding/decoding, bitfield/tritfield operations.
+//! - `ternary_ml` Core neural layers (spiking, attention, scratchpad) and mutation functions.
+//! - `binary_ste_ml` Binary STE layer with shadow weights, backward propagation, and mutation.
+//! - `prng_helpers` PRNG (`splitmix64`, `xorshift64`), cycle-count timers, stack pointer access.
+//! - `fs_net_helpers` File I/O and TCP network transport for model persistence.
 
 pub mod binary_encoding;
 pub mod binary_ste_ml;
