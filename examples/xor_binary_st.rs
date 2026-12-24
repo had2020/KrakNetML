@@ -4,8 +4,11 @@ use krak_net_ml::prng_helpers::*;
 
 #[repr(C, align(64))]
 struct NueralNet {
+    // in: [2 chunks 128 bits] -> out: [4 chunks 256 neurons]
     l0: BinarizedSTELayer<2, 256, 4>,
+    // in: [4 chunks 256 bits] -> out: [2 chunks 128 neurons]
     l1: BinarizedSTELayer<4, 128, 2>,
+    // in: [2 chunks 128 bits] -> out: [1 chunk   64 neurons]
     l2: BinarizedSTELayer<2, 64, 1>,
 }
 
@@ -22,6 +25,7 @@ impl NueralNet {
         save_to_file(path, self)
     }
 
+    // You might you these other wrapper functions in another project.
     fn load<P: AsRef<std::path::Path>>(path: P) -> std::io::Result<Box<Self>> {
         load_from_file(path)
     }
