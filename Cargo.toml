@@ -2,6 +2,14 @@
 name = "krak_net_ml"
 version = "0.0.1"
 edition = "2024"
+authors = ["Hadrian Lazic"]
+description = "Zero-dependency bitwise and ternary neural network framework featuring Binary STE, Spiking, Leaky Integrate-and-Fire (LIF), Attention, and Scratchpad layers built on discrete integer arithmetic and POPCNT."
+license = "BSD-3-Clause"
+readme = "README.md"
+repository = "https://github.com/had2020/KrakNetML"
+keywords = ["neural-network", "bitwise", "ternary", "spiking", "zero-dependency"]
+categories = ["artificial-intelligence", "algorithms", "embedded"]
+exclude = ["*.bin"]
 
 [dependencies]
 
@@ -12,6 +20,3 @@ codegen-units = 1
 panic = "abort"
 strip = true
 overflow-checks = false
-
-[build]
-rustflags = ["-C", "target-cpu=native"]
