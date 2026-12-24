@@ -57,7 +57,7 @@ pub fn get_stack_ptr() -> u64 {
 
 #[cfg(test)]
 mod prng_tests {
-    use crate::prng::get_cycle_count;
+    use crate::prng_helpers::get_cycle_count;
 
     #[test]
     fn test_asm_at_runtime() {

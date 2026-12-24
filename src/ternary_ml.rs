@@ -10,7 +10,7 @@ pub struct TrinarizedLeakySpikingLayer<
 > {
     pub weights: [[(u64, u64); IN_CHUNKS]; OUT_NEURONS], // [i][j].0=pos, [i][j].1=neg
     pub thresholds: [i32; OUT_NEURONS],
-    pub leak: [[i16; IN_CHUNKS]; OUT_NEURONS],
+    leak: [[i16; IN_CHUNKS]; OUT_NEURONS], // non-mutatable for evolution!
 }
 
 impl<const IN_CHUNKS: usize, const OUT_NEURONS: usize, const OUT_CHUNKS: usize>
@@ -103,6 +103,111 @@ impl<const IN_CHUNKS: usize, const OUT_NEURONS: usize, const OUT_CHUNKS: usize>
                 out_packed |= fired << nueron_bit;
             }
             outputs[out_chunk] = out_packed;
+        }
+    }
+}
+
+#[repr(C, align(64))]
+pub struct TrinarizedAttentionLayer<
+    const IN_CHUNKS: usize,
+    const OUT_NEURONS: usize,
+    const OUT_CHUNKS: usize,
+> {
+    pub q_weights: [[(u64, u64); IN_CHUNKS]; OUT_NEURONS],
+    pub k_weights: [[(u64, u64); IN_CHUNKS]; OUT_NEURONS],
+    pub v_weights: [[(u64, u64); IN_CHUNKS]; OUT_NEURONS],
+    proj_thresh: i32, // non-mutatable for evolution!
+    attn_thresh: i32, // non-mutatable for evolution!
+}
+
+#[inline(always)]
+fn dot_chunks<const N: usize>(a: &[(u64, u64); N], b: &[(u64, u64); N]) -> i32 {
+    let mut same = 0i32;
+    let mut diff = 0i32;
+    for i in 0..N {
+        let (ap, an) = a[i];
+        let (bp, bn) = b[i];
+        same += (ap & bp).count_ones() as i32;
+        same += (an & bn).count_ones() as i32;
+        diff += (ap & bn).count_ones() as i32;
+        diff += (an & bp).count_ones() as i32;
+    }
+    same - diff
+}
+
+/// projects single token vector x into OUT_CHUNKS packed ternary bitfields
+#[inline(always)]
+fn project_token<const IN_CHUNKS: usize, const OUT_NEURONS: usize, const OUT_CHUNKS: usize>(
+    weights: &[[(u64, u64); IN_CHUNKS]; OUT_NEURONS],
+    x: &[(u64, u64); IN_CHUNKS],
+    thresh: i32,
+    out: &mut [(u64, u64); OUT_CHUNKS],
+) {
+    for chunk in out.iter_mut() {
+        *chunk = (0, 0);
+    }
+
+    for n in 0..OUT_NEURONS {
+        let score = dot_chunks(&weights[n], x);
+        let pos_bit = (score > thresh) as u64;
+        let neg_bit = (score < -thresh) as u64;
+
+        let chunk_idx = n >> 6;
+        let bit_idx = n & 63;
+        out[chunk_idx].0 |= pos_bit << bit_idx;
+        out[chunk_idx].1 |= neg_bit << bit_idx;
+    }
+}
+
+impl<const IN_CHUNKS: usize, const OUT_NEURONS: usize, const OUT_CHUNKS: usize>
+    TrinarizedAttentionLayer<IN_CHUNKS, OUT_NEURONS, OUT_CHUNKS>
+{
+    pub fn forward<const SEQ_LEN: usize>(
+        &self,
+        seq: &[[(u64, u64); IN_CHUNKS]; SEQ_LEN],
+        out: &mut [[(u64, u64); OUT_CHUNKS]; SEQ_LEN],
+    ) {
+        let mut q = [[(0u64, 0u64); OUT_CHUNKS]; SEQ_LEN];
+        let mut k = [[(0u64, 0u64); OUT_CHUNKS]; SEQ_LEN];
+        let mut v = [[(0u64, 0u64); OUT_CHUNKS]; SEQ_LEN];
+
+        for t in 0..SEQ_LEN {
+            project_token(&self.q_weights, &seq[t], self.proj_thresh, &mut q[t]);
+            project_token(&self.k_weights, &seq[t], self.proj_thresh, &mut k[t]);
+            project_token(&self.v_weights, &seq[t], self.proj_thresh, &mut v[t]);
+        }
+
+        for i in 0..SEQ_LEN {
+            let mut acc = [0i32; OUT_NEURONS];
+
+            for j in 0..SEQ_LEN {
+                let score = dot_chunks(&q[i], &k[j]);
+
+                let mask = (score >= self.attn_thresh) as i32;
+                let neg_mask = -mask;
+
+                if neg_mask != 0 {
+                    for n in 0..OUT_NEURONS {
+                        let c = n >> 6;
+                        let b = n & 63;
+                        let vp = ((v[j][c].0 >> b) & 1) as i32;
+                        let vn = ((v[j][c].1 >> b) & 1) as i32;
+                        acc[n] += vp - vn;
+                    }
+                }
+            }
+
+            for c in 0..OUT_CHUNKS {
+                out[i][c] = (0, 0);
+            }
+            for n in 0..OUT_NEURONS {
+                let c = n >> 6;
+                let b = n & 63;
+                let pos = (acc[n] > 0) as u64;
+                let neg = (acc[n] < 0) as u64;
+                out[i][c].0 |= pos << b;
+                out[i][c].1 |= neg << b;
+            }
         }
     }
 }

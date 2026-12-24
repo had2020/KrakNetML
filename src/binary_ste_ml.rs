@@ -1,4 +1,4 @@
-use crate::prng::*;
+use crate::prng_helpers::*;
 use std::alloc::{Layout, alloc, handle_alloc_error};
 use std::mem::MaybeUninit;
 use std::ptr;
@@ -168,8 +168,7 @@ impl<const IN_CHUNKS: usize, const OUT_NEURONS: usize, const OUT_CHUNKS: usize>
     }
 
     #[inline(always)]
-    pub fn mutate(&mut self, prng: u64, chips_saved: u8, chips_lost: u8) {
-        let mutation_rate = chips_saved.saturating_sub(chips_lost);
+    pub fn mutate(&mut self, prng: u64, mutation_rate: u64) {
         if mutation_rate == 0 {
             return;
         }
