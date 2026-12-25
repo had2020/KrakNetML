@@ -64,6 +64,16 @@ pub struct TrinarizedLeakySpikingLayer<
 impl<const IN_CHUNKS: usize, const OUT_NEURONS: usize, const OUT_CHUNKS: usize>
     TrinarizedLeakySpikingLayer<IN_CHUNKS, OUT_NEURONS, OUT_CHUNKS>
 {
+    pub fn new(seed: u64) {
+        const {
+            assert!(
+                OUT_NEURONS == OUT_CHUNKS * 64,
+                "OUT_NEURONS must equal OUT_CHUNKS * 64"
+            )
+        };
+        // TODO!
+    }
+
     /// Perform a forward pass through the leaky spiking layer.
     ///
     /// Computes spike outputs based on accumulated membrane potentials and
@@ -106,6 +116,11 @@ impl<const IN_CHUNKS: usize, const OUT_NEURONS: usize, const OUT_CHUNKS: usize>
             outputs[out_chunk] = out_spikes;
         }
     }
+
+    #[inline(always)]
+    pub fn mutate(&mut self, prng: u64, mutation_rate: u64) {
+        // TODO...
+    }
 }
 
 /// Ternary Weight Encoding (2 Bits per Weight)
@@ -136,6 +151,16 @@ pub struct TrinarizedSpikingLayer<
 impl<const IN_CHUNKS: usize, const OUT_NEURONS: usize, const OUT_CHUNKS: usize>
     TrinarizedSpikingLayer<IN_CHUNKS, OUT_NEURONS, OUT_CHUNKS>
 {
+    pub fn new(seed: u64) {
+        const {
+            assert!(
+                OUT_NEURONS == OUT_CHUNKS * 64,
+                "OUT_NEURONS must equal OUT_CHUNKS * 64"
+            )
+        };
+        // TODO!
+    }
+
     /// Perform a forward pass through the spiking layer.
     ///
     /// Computes spike outputs based on accumulated ternary charges from
@@ -165,6 +190,11 @@ impl<const IN_CHUNKS: usize, const OUT_NEURONS: usize, const OUT_CHUNKS: usize>
             }
             outputs[out_chunk] = out_packed;
         }
+    }
+
+    #[inline(always)]
+    pub fn mutate(&mut self, prng: u64, mutation_rate: u64) {
+        // TODO...
     }
 }
 
@@ -241,6 +271,16 @@ fn project_token<const IN_CHUNKS: usize, const OUT_NEURONS: usize, const OUT_CHU
 impl<const IN_CHUNKS: usize, const OUT_NEURONS: usize, const OUT_CHUNKS: usize>
     TrinarizedAttentionLayer<IN_CHUNKS, OUT_NEURONS, OUT_CHUNKS>
 {
+    pub fn new(seed: u64) {
+        const {
+            assert!(
+                OUT_NEURONS == OUT_CHUNKS * 64,
+                "OUT_NEURONS must equal OUT_CHUNKS * 64"
+            )
+        };
+        // TODO!
+    }
+
     /// Perform a forward pass through the attention layer.
     ///
     /// Processes a sequence of tokens, projecting each into ternary Q/K/V
@@ -293,6 +333,11 @@ impl<const IN_CHUNKS: usize, const OUT_NEURONS: usize, const OUT_CHUNKS: usize>
                 out[i][c].1 |= neg << b;
             }
         }
+    }
+
+    #[inline(always)]
+    pub fn mutate(&mut self, prng: u64, mutation_rate: u64) {
+        // TODO...
     }
 }
 
@@ -362,6 +407,16 @@ fn ge_mask(val: i32, threshold: i32) -> u64 {
 impl<const IN_CHUNKS: usize, const OUT_NEURONS: usize, const OUT_CHUNKS: usize>
     TrinarizedScratchpadLayer<IN_CHUNKS, OUT_NEURONS, OUT_CHUNKS>
 {
+    pub fn new(seed: u64) {
+        const {
+            assert!(
+                OUT_NEURONS == OUT_CHUNKS * 64,
+                "OUT_NEURONS must equal OUT_CHUNKS * 64"
+            )
+        };
+        // TODO!
+    }
+
     /// Perform a forward pass through the scratchpad layer.
     ///
     /// Reads from memory slots based on input similarity, and updates
@@ -426,10 +481,6 @@ impl<const IN_CHUNKS: usize, const OUT_NEURONS: usize, const OUT_CHUNKS: usize>
     /// thresholds based on a `prng` seed and `mutation_rate` parameter.
     #[inline(always)]
     pub fn mutate(&mut self, prng: u64, mutation_rate: u64) {
-        if mutation_rate == 0 {
-            return;
-        }
-
         let and_passes = (mutation_rate.leading_zeros() + 2).min(10);
         let max_thresh = (OUT_CHUNKS * 64) as i32;
 
@@ -580,485 +631,6 @@ impl<const IN_CHUNKS: usize, const OUT_NEURONS: usize, const OUT_CHUNKS: usize>
                 let new_t = (self.read_thresh[s] as i32 + delta).clamp(-max_thresh, max_thresh);
                 self.read_thresh[s] = new_t;
             }
-        }
-    }
-}
-
-/// Mutation functions for evolutionary optimization.
-///
-/// All mutation functions use a similar pattern:
-///
-/// 1. Convert `mutation_rate` into an `and_passes` value that controls
-///    the sparsity of mutations
-/// 2. Initialize multiple random state variables (`s0`, `s1`, `s2`, `s3`)
-/// 3. For each weight bit, generate a random mask by AND-ing multiple
-///    random bits together
-/// 4. XOR the weight bit with the mask (flip the bit if mask is 1)
-/// 5. For thresholds, add a small random adjustment (positive or negative)
-#[inline(always)]
-pub fn mutate_trinarized_spiking<
-    const IN_CHUNKS: usize,
-    const OUT_NEURONS: usize,
-    const OUT_CHUNKS: usize,
->(
-    layer: &mut TrinarizedSpikingLayer<IN_CHUNKS, OUT_NEURONS, OUT_CHUNKS>,
-    prng: u64,
-    mutation_rate: u64,
-) {
-    if mutation_rate == 0 {
-        return;
-    }
-
-    let and_passes = (mutation_rate.leading_zeros() + 2).min(10);
-
-    let mut seed = prng | 1;
-    let mut s0 = splitmix64(&mut seed) | 1;
-    let mut s1 = splitmix64(&mut seed) | 1;
-    let mut s2 = splitmix64(&mut seed) | 1;
-    let mut s3 = splitmix64(&mut seed) | 1;
-
-    let max_thresh = (IN_CHUNKS * 64) as i32;
-    let thresh_prob_mask = (1u64 << and_passes) - 1;
-
-    for n in 0..OUT_NEURONS {
-        let w = &mut layer.weights[n];
-        let mut c = 0;
-
-        while c + 4 <= IN_CHUNKS {
-            let mut m0 = !0u64;
-            let mut m1 = !0u64;
-            let mut m2 = !0u64;
-            let mut m3 = !0u64;
-
-            for _ in 0..and_passes {
-                s0 = xorshift64(s0);
-                s1 = xorshift64(s1);
-                s2 = xorshift64(s2);
-                s3 = xorshift64(s3);
-                m0 &= s0;
-                m1 &= s1;
-                m2 &= s2;
-                m3 &= s3;
-            }
-
-            w[c].0 ^= m0;
-            w[c].1 ^= m0;
-            w[c + 1].0 ^= m1;
-            w[c + 1].1 ^= m1;
-            w[c + 2].0 ^= m2;
-            w[c + 2].1 ^= m2;
-            w[c + 3].0 ^= m3;
-            w[c + 3].1 ^= m3;
-            c += 4;
-        }
-
-        while c < IN_CHUNKS {
-            let mut m0 = !0u64;
-            for _ in 0..and_passes {
-                s0 = xorshift64(s0);
-                m0 &= s0;
-            }
-            w[c].0 ^= m0;
-            w[c].1 ^= m0;
-            c += 1;
-        }
-
-        s0 = xorshift64(s0);
-        let do_mut = ((s0 & thresh_prob_mask) == 0) as i32;
-        let dir = (((s0 >> 63) as i32) << 1) - 1;
-        let delta = dir * do_mut;
-
-        let new_t = (layer.thresholds[n] as i32 + delta).clamp(-max_thresh, max_thresh);
-        layer.thresholds[n] = new_t;
-    }
-}
-
-/// Mutate a `TrinarizedAttentionLayer` for evolutionary optimization.
-///
-/// Applies pseudo-random bit-flip mutations to the layer's Q/K/V weights,
-/// projection thresholds, and attention thresholds based on a `prng` seed
-/// and `mutation_rate` parameter.
-#[inline(always)]
-pub fn mutate_trinarized_attention<
-    const IN_CHUNKS: usize,
-    const OUT_NEURONS: usize,
-    const OUT_CHUNKS: usize,
->(
-    layer: &mut TrinarizedAttentionLayer<IN_CHUNKS, OUT_NEURONS, OUT_CHUNKS>,
-    prng: u64,
-    mutation_rate: u64,
-) {
-    if mutation_rate == 0 {
-        return;
-    }
-
-    let and_passes = (mutation_rate.leading_zeros() + 2).min(10);
-    let max_thresh = (IN_CHUNKS * 64) as i32;
-
-    let mut seed = prng | 1;
-    let mut s0 = splitmix64(&mut seed) | 1;
-    let mut s1 = splitmix64(&mut seed) | 1;
-    let mut s2 = splitmix64(&mut seed) | 1;
-    let mut s3 = splitmix64(&mut seed) | 1;
-
-    // Mutate Q weights and thresholds
-    {
-        let thresh_prob_mask = (1u64 << and_passes) - 1;
-        let weights = &mut layer.q_weights;
-        let thresholds = &mut layer.proj_thresh;
-
-        for n in 0..OUT_NEURONS {
-            let w = &mut weights[n];
-            let mut c = 0;
-
-            while c + 4 <= IN_CHUNKS {
-                let mut m0 = !0u64;
-                let mut m1 = !0u64;
-                let mut m2 = !0u64;
-                let mut m3 = !0u64;
-
-                for _ in 0..and_passes {
-                    s0 = xorshift64(s0);
-                    s1 = xorshift64(s1);
-                    s2 = xorshift64(s2);
-                    s3 = xorshift64(s3);
-                    m0 &= s0;
-                    m1 &= s1;
-                    m2 &= s2;
-                    m3 &= s3;
-                }
-
-                w[c].0 ^= m0;
-                w[c].1 ^= m0;
-                w[c + 1].0 ^= m1;
-                w[c + 1].1 ^= m1;
-                w[c + 2].0 ^= m2;
-                w[c + 2].1 ^= m2;
-                w[c + 3].0 ^= m3;
-                w[c + 3].1 ^= m3;
-                c += 4;
-            }
-
-            while c < IN_CHUNKS {
-                let mut m0 = !0u64;
-                for _ in 0..and_passes {
-                    s0 = xorshift64(s0);
-                    m0 &= s0;
-                }
-                w[c].0 ^= m0;
-                w[c].1 ^= m0;
-                c += 1;
-            }
-
-            s0 = xorshift64(s0);
-            let do_mut = ((s0 & thresh_prob_mask) == 0) as i32;
-            let dir = (((s0 >> 63) as i32) << 1) - 1;
-            let delta = dir * do_mut;
-            let new_t = (*thresholds as i32 + delta).clamp(-max_thresh, max_thresh);
-            *thresholds = new_t;
-        }
-    }
-
-    // Mutate K weights and thresholds
-    {
-        let thresh_prob_mask = (1u64 << and_passes) - 1;
-        let weights = &mut layer.k_weights;
-        let thresholds = &mut layer.proj_thresh;
-
-        for n in 0..OUT_NEURONS {
-            let w = &mut weights[n];
-            let mut c = 0;
-
-            while c + 4 <= IN_CHUNKS {
-                let mut m0 = !0u64;
-                let mut m1 = !0u64;
-                let mut m2 = !0u64;
-                let mut m3 = !0u64;
-
-                for _ in 0..and_passes {
-                    s0 = xorshift64(s0);
-                    s1 = xorshift64(s1);
-                    s2 = xorshift64(s2);
-                    s3 = xorshift64(s3);
-                    m0 &= s0;
-                    m1 &= s1;
-                    m2 &= s2;
-                    m3 &= s3;
-                }
-
-                w[c].0 ^= m0;
-                w[c].1 ^= m0;
-                w[c + 1].0 ^= m1;
-                w[c + 1].1 ^= m1;
-                w[c + 2].0 ^= m2;
-                w[c + 2].1 ^= m2;
-                w[c + 3].0 ^= m3;
-                w[c + 3].1 ^= m3;
-                c += 4;
-            }
-
-            while c < IN_CHUNKS {
-                let mut m0 = !0u64;
-                for _ in 0..and_passes {
-                    s0 = xorshift64(s0);
-                    m0 &= s0;
-                }
-                w[c].0 ^= m0;
-                w[c].1 ^= m0;
-                c += 1;
-            }
-
-            s0 = xorshift64(s0);
-            let do_mut = ((s0 & thresh_prob_mask) == 0) as i32;
-            let dir = (((s0 >> 63) as i32) << 1) - 1;
-            let delta = dir * do_mut;
-            let new_t = (*thresholds as i32 + delta).clamp(-max_thresh, max_thresh);
-            *thresholds = new_t;
-        }
-    }
-
-    // Mutate V weights (only once, shared threshold)
-    {
-        let thresh_prob_mask = (1u64 << and_passes) - 1;
-        let weights = &mut layer.v_weights;
-        let thresholds = &mut layer.proj_thresh;
-
-        for n in 0..OUT_NEURONS {
-            let w = &mut weights[n];
-            let mut c = 0;
-
-            while c + 4 <= IN_CHUNKS {
-                let mut m0 = !0u64;
-                let mut m1 = !0u64;
-                let mut m2 = !0u64;
-                let mut m3 = !0u64;
-
-                for _ in 0..and_passes {
-                    s0 = xorshift64(s0);
-                    s1 = xorshift64(s1);
-                    s2 = xorshift64(s2);
-                    s3 = xorshift64(s3);
-                    m0 &= s0;
-                    m1 &= s1;
-                    m2 &= s2;
-                    m3 &= s3;
-                }
-
-                w[c].0 ^= m0;
-                w[c].1 ^= m0;
-                w[c + 1].0 ^= m1;
-                w[c + 1].1 ^= m1;
-                w[c + 2].0 ^= m2;
-                w[c + 2].1 ^= m2;
-                w[c + 3].0 ^= m3;
-                w[c + 3].1 ^= m3;
-                c += 4;
-            }
-
-            while c < IN_CHUNKS {
-                let mut m0 = !0u64;
-                for _ in 0..and_passes {
-                    s0 = xorshift64(s0);
-                    m0 &= s0;
-                }
-                w[c].0 ^= m0;
-                w[c].1 ^= m0;
-                c += 1;
-            }
-
-            s0 = xorshift64(s0);
-            let do_mut = ((s0 & thresh_prob_mask) == 0) as i32;
-            let dir = (((s0 >> 63) as i32) << 1) - 1;
-            let delta = dir * do_mut;
-            let new_t = (*thresholds as i32 + delta).clamp(-max_thresh, max_thresh);
-            *thresholds = new_t;
-        }
-    }
-
-    // Mutate attention thresholds
-    {
-        let thresh_prob_mask = (1u64 << and_passes) - 1;
-        let thresholds = &mut layer.attn_thresh;
-        for _ in 0..1 {
-            s0 = xorshift64(s0);
-            let do_mut = ((s0 & thresh_prob_mask) == 0) as i32;
-            let dir = (((s0 >> 63) as i32) << 1) - 1;
-            let delta = dir * do_mut;
-            let new_t = (*thresholds as i32 + delta).clamp(-max_thresh, max_thresh);
-            *thresholds = new_t;
-        }
-    }
-}
-
-/// Mutate a `TrinarizedScratchpadLayer` for evolutionary optimization.
-///
-/// Applies pseudo-random bit-flip mutations to the layer's write gate
-/// weights, memory content, gate thresholds, and read thresholds based on
-/// a `prng` seed and `mutation_rate` parameter.
-#[inline(always)]
-pub fn mutate_trinarized_scratchpad<
-    const IN_CHUNKS: usize,
-    const OUT_NEURONS: usize,
-    const OUT_CHUNKS: usize,
->(
-    layer: &mut TrinarizedScratchpadLayer<IN_CHUNKS, OUT_NEURONS, OUT_CHUNKS>,
-    prng: u64,
-    mutation_rate: u64,
-) {
-    if mutation_rate == 0 {
-        return;
-    }
-
-    let and_passes = (mutation_rate.leading_zeros() + 2).min(10);
-    let max_thresh = (OUT_CHUNKS * 64) as i32;
-
-    let mut seed = prng | 1;
-    let mut s0 = splitmix64(&mut seed) | 1;
-    let mut s1 = splitmix64(&mut seed) | 1;
-    let mut s2 = splitmix64(&mut seed) | 1;
-    let mut s3 = splitmix64(&mut seed) | 1;
-
-    let thresh_prob_mask = (1u64 << and_passes) - 1;
-
-    // Mutate w_gate_pos and w_gate_neg weights
-    for s in 0..OUT_NEURONS {
-        let w_pos = &mut layer.w_gate_pos[s];
-        let _w_neg = &mut layer.w_gate_neg[s];
-        let mut c = 0;
-
-        while c + 4 <= OUT_CHUNKS {
-            let mut m0 = !0u64;
-            let mut m1 = !0u64;
-            let mut m2 = !0u64;
-            let mut m3 = !0u64;
-
-            for _ in 0..and_passes {
-                s0 = xorshift64(s0);
-                s1 = xorshift64(s1);
-                s2 = xorshift64(s2);
-                s3 = xorshift64(s3);
-                m0 &= s0;
-                m1 &= s1;
-                m2 &= s2;
-                m3 &= s3;
-            }
-
-            w_pos[c] ^= m0;
-            w_pos[c + 1] ^= m1;
-            w_pos[c + 2] ^= m2;
-            w_pos[c + 3] ^= m3;
-            c += 4;
-        }
-
-        while c < OUT_CHUNKS {
-            let mut m0 = !0u64;
-            for _ in 0..and_passes {
-                s0 = xorshift64(s0);
-                m0 &= s0;
-            }
-            w_pos[c] ^= m0;
-            c += 1;
-        }
-
-        // Mutate gate threshold for this neuron
-        s0 = xorshift64(s0);
-        let do_mut = ((s0 & thresh_prob_mask) == 0) as i32;
-        let dir = (((s0 >> 63) as i32) << 1) - 1;
-        let delta = dir * do_mut;
-        let new_t = (layer.gate_thresh[s] as i32 + delta).clamp(-max_thresh, max_thresh);
-        layer.gate_thresh[s] = new_t;
-    }
-
-    // Mutate mem_pos
-    for s in 0..OUT_NEURONS {
-        let mem = &mut layer.mem_pos[s];
-        let mut c = 0;
-
-        while c + 4 <= OUT_CHUNKS {
-            let mut m0 = !0u64;
-            let mut m1 = !0u64;
-            let mut m2 = !0u64;
-            let mut m3 = !0u64;
-
-            for _ in 0..and_passes {
-                s0 = xorshift64(s0);
-                s1 = xorshift64(s1);
-                s2 = xorshift64(s2);
-                s3 = xorshift64(s3);
-                m0 &= s0;
-                m1 &= s1;
-                m2 &= s2;
-                m3 &= s3;
-            }
-
-            mem[c] ^= m0;
-            mem[c + 1] ^= m1;
-            mem[c + 2] ^= m2;
-            mem[c + 3] ^= m3;
-            c += 4;
-        }
-
-        while c < OUT_CHUNKS {
-            let mut m0 = !0u64;
-            for _ in 0..and_passes {
-                s0 = xorshift64(s0);
-                m0 &= s0;
-            }
-            mem[c] ^= m0;
-            c += 1;
-        }
-    }
-
-    // Mutate mem_neg
-    for s in 0..OUT_NEURONS {
-        let mem = &mut layer.mem_neg[s];
-        let mut c = 0;
-
-        while c + 4 <= OUT_CHUNKS {
-            let mut m0 = !0u64;
-            let mut m1 = !0u64;
-            let mut m2 = !0u64;
-            let mut m3 = !0u64;
-
-            for _ in 0..and_passes {
-                s0 = xorshift64(s0);
-                s1 = xorshift64(s1);
-                s2 = xorshift64(s2);
-                s3 = xorshift64(s3);
-                m0 &= s0;
-                m1 &= s1;
-                m2 &= s2;
-                m3 &= s3;
-            }
-
-            mem[c] ^= m0;
-            mem[c + 1] ^= m1;
-            mem[c + 2] ^= m2;
-            mem[c + 3] ^= m3;
-            c += 4;
-        }
-
-        while c < OUT_CHUNKS {
-            let mut m0 = !0u64;
-            for _ in 0..and_passes {
-                s0 = xorshift64(s0);
-                m0 &= s0;
-            }
-            mem[c] ^= m0;
-            c += 1;
-        }
-    }
-
-    // Mutate read thresholds
-    {
-        let thresh_prob_mask = (1u64 << and_passes) - 1;
-        for s in 0..OUT_NEURONS {
-            s0 = xorshift64(s0);
-            let do_mut = ((s0 & thresh_prob_mask) == 0) as i32;
-            let dir = (((s0 >> 63) as i32) << 1) - 1;
-            let delta = dir * do_mut;
-            let new_t = (layer.read_thresh[s] as i32 + delta).clamp(-max_thresh, max_thresh);
-            layer.read_thresh[s] = new_t;
         }
     }
 }
