@@ -82,7 +82,7 @@ impl<const IN_CHUNKS: usize, const OUT_NEURONS: usize, const OUT_CHUNKS: usize>
     /// Uses a PRNG seed to initialize ternary weights (positive/negative bitmasks) for
     /// each neuron's connections and sets thresholds to a reasonable initial value.
     #[inline(always)]
-    pub fn new(seed: u64) -> Self {
+    pub fn new(seed: &mut u64) -> Self {
         const {
             assert!(
                 OUT_NEURONS == OUT_CHUNKS * 64,
@@ -96,31 +96,24 @@ impl<const IN_CHUNKS: usize, const OUT_NEURONS: usize, const OUT_CHUNKS: usize>
             leak: [[0i16; IN_CHUNKS]; OUT_NEURONS],
         };
 
-        let mut state = seed;
-        let mut s0 = splitmix64(&mut state) | 1;
-        let mut s1 = splitmix64(&mut state) | 1;
-        let mut s2 = splitmix64(&mut state) | 1;
-        let mut s3 = splitmix64(&mut state) | 1;
+        let mut s0 = splitmix64(seed) | 1;
+        let mut s1 = splitmix64(seed) | 1;
+        let mut s2 = splitmix64(seed) | 1;
+        let mut s3 = splitmix64(seed) | 1;
 
-        // Initialize weights and thresholds for each neuron
         for n in 0..OUT_NEURONS {
             let weights = &mut result.weights[n];
             let threshold = &mut result.thresholds[n];
 
-            // Generate random positive/negative weight masks for each input chunk
             for c in 0..IN_CHUNKS {
                 s0 = xorshift64(s0);
                 s1 = xorshift64(s1);
                 s2 = xorshift64(s2);
                 s3 = xorshift64(s3);
 
-                // Each neuron stores a pair of bitmasks: positive and negative components
-                // These are random bit patterns that define the ternary connections
                 weights[c] = (s0, s1);
             }
 
-            // Initialize thresholds to allow initial firing
-            // Set to half the maximum possible input sum as initial threshold
             let init_threshold = (IN_CHUNKS * 32) as i32;
             *threshold = init_threshold;
         }
@@ -280,7 +273,7 @@ impl<const IN_CHUNKS: usize, const OUT_NEURONS: usize, const OUT_CHUNKS: usize>
     /// Uses a PRNG seed to initialize ternary weights (positive/negative bitmasks) for
     /// each neuron's connections and sets thresholds to a reasonable initial value.
     #[inline(always)]
-    pub fn new(seed: u64) -> Self {
+    pub fn new(seed: &mut u64) -> Self {
         const {
             assert!(
                 OUT_NEURONS == OUT_CHUNKS * 64,
@@ -293,31 +286,24 @@ impl<const IN_CHUNKS: usize, const OUT_NEURONS: usize, const OUT_CHUNKS: usize>
             thresholds: [0; OUT_NEURONS],
         };
 
-        let mut state = seed;
-        let mut s0 = splitmix64(&mut state) | 1;
-        let mut s1 = splitmix64(&mut state) | 1;
-        let mut s2 = splitmix64(&mut state) | 1;
-        let mut s3 = splitmix64(&mut state) | 1;
+        let mut s0 = splitmix64(seed) | 1;
+        let mut s1 = splitmix64(seed) | 1;
+        let mut s2 = splitmix64(seed) | 1;
+        let mut s3 = splitmix64(seed) | 1;
 
-        // Initialize weights and thresholds for each neuron
         for n in 0..OUT_NEURONS {
             let weights = &mut result.weights[n];
             let threshold = &mut result.thresholds[n];
 
-            // Generate random positive/negative weight masks for each input chunk
             for c in 0..IN_CHUNKS {
                 s0 = xorshift64(s0);
                 s1 = xorshift64(s1);
                 s2 = xorshift64(s2);
                 s3 = xorshift64(s3);
 
-                // Each neuron stores a pair of bitmasks: positive and negative components
-                // These are random bit patterns that define the ternary connections
                 weights[c] = (s0, s1);
             }
 
-            // Initialize thresholds to allow initial firing
-            // Set to half the maximum possible input sum as initial threshold
             let init_threshold = (IN_CHUNKS * 32) as i32;
             *threshold = init_threshold;
         }
@@ -501,7 +487,7 @@ fn project_token<const IN_CHUNKS: usize, const OUT_NEURONS: usize, const OUT_CHU
 impl<const IN_CHUNKS: usize, const OUT_NEURONS: usize, const OUT_CHUNKS: usize>
     TrinarizedAttentionLayer<IN_CHUNKS, OUT_NEURONS, OUT_CHUNKS>
 {
-    pub fn new(seed: u64) -> Self {
+    pub fn new(seed: &mut u64) -> Self {
         const {
             assert!(
                 OUT_NEURONS == OUT_CHUNKS * 64,
@@ -513,12 +499,10 @@ impl<const IN_CHUNKS: usize, const OUT_NEURONS: usize, const OUT_CHUNKS: usize>
         let mut k_weights = [[(0u64, 0u64); IN_CHUNKS]; OUT_NEURONS];
         let mut v_weights = [[(0u64, 0u64); IN_CHUNKS]; OUT_NEURONS];
 
-        // Initialize Q weights
-        let mut state = seed;
-        let mut s0 = splitmix64(&mut state) | 1;
-        let mut s1 = splitmix64(&mut state) | 1;
-        let mut s2 = splitmix64(&mut state) | 1;
-        let mut s3 = splitmix64(&mut state) | 1;
+        let mut s0 = splitmix64(seed) | 1;
+        let mut s1 = splitmix64(seed) | 1;
+        let mut s2 = splitmix64(seed) | 1;
+        let mut s3 = splitmix64(seed) | 1;
 
         for n in 0..OUT_NEURONS {
             let q = &mut q_weights[n];
@@ -538,7 +522,6 @@ impl<const IN_CHUNKS: usize, const OUT_NEURONS: usize, const OUT_CHUNKS: usize>
             }
         }
 
-        // Initialize thresholds to reasonable values
         let init_thresh = (IN_CHUNKS * 32) as i32;
 
         Self {
@@ -755,7 +738,7 @@ impl<const IN_CHUNKS: usize, const OUT_NEURONS: usize, const OUT_CHUNKS: usize>
     /// # Arguments
     /// * `seed` - Random seed for the pseudo-random number generator.
     #[inline(always)]
-    pub fn new(seed: u64) -> Self {
+    pub fn new(seed: &mut u64) -> Self {
         const {
             assert!(
                 OUT_NEURONS == OUT_CHUNKS * 64,
@@ -763,11 +746,10 @@ impl<const IN_CHUNKS: usize, const OUT_NEURONS: usize, const OUT_CHUNKS: usize>
             )
         };
 
-        let mut state = seed;
-        let mut s0 = splitmix64(&mut state) | 1;
-        let mut s1 = splitmix64(&mut state) | 1;
-        let mut s2 = splitmix64(&mut state) | 1;
-        let mut s3 = splitmix64(&mut state) | 1;
+        let mut s0 = splitmix64(seed) | 1;
+        let mut s1 = splitmix64(seed) | 1;
+        let mut s2 = splitmix64(seed) | 1;
+        let mut s3 = splitmix64(seed) | 1;
 
         let mut result = Self {
             mem_pos: [[0u64; OUT_CHUNKS]; OUT_NEURONS],
