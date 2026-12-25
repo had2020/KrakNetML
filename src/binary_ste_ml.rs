@@ -92,7 +92,7 @@ impl<const IN_CHUNKS: usize, const OUT_NEURONS: usize, const OUT_CHUNKS: usize>
 {
     /// Creates a new binary STE layer with random initial weights.
     /// `seed`: mutable reference to a `u64` PRNG seed for weight initialization.
-    pub fn new(mut seed: u64) -> Self {
+    pub fn new(seed: &mut u64) -> Self {
         const {
             assert!(
                 OUT_NEURONS == OUT_CHUNKS * 64,
@@ -105,7 +105,7 @@ impl<const IN_CHUNKS: usize, const OUT_NEURONS: usize, const OUT_CHUNKS: usize>
 
         for n in 0..OUT_NEURONS {
             for c in 0..IN_CHUNKS {
-                let mask = splitmix64(&mut seed);
+                let mask = splitmix64(seed);
                 weights[n][c] = mask;
                 for b in 0..64 {
                     let bit = ((mask >> b) & 1) as i32;

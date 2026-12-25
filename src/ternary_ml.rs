@@ -407,14 +407,64 @@ fn ge_mask(val: i32, threshold: i32) -> u64 {
 impl<const IN_CHUNKS: usize, const OUT_NEURONS: usize, const OUT_CHUNKS: usize>
     TrinarizedScratchpadLayer<IN_CHUNKS, OUT_NEURONS, OUT_CHUNKS>
 {
-    pub fn new(seed: u64) {
+    /// Initialize a new scratchpad layer with random weights and thresholds.
+    ///
+    /// Sets up random initial weights for memory slots and write gates,
+    /// and initializes thresholds to allow small amounts of read/write activation.
+    ///
+    /// # Arguments
+    /// * `seed` - Random seed for the pseudo-random number generator.
+    #[inline(always)]
+    pub fn new(seed: u64) -> Self {
         const {
             assert!(
                 OUT_NEURONS == OUT_CHUNKS * 64,
                 "OUT_NEURONS must equal OUT_CHUNKS * 64"
             )
         };
-        // TODO!
+
+        let mut result = Self {
+            mem_pos: [[0; OUT_CHUNKS]; OUT_NEURONS],
+            mem_neg: [[0; OUT_CHUNKS]; OUT_NEURONS],
+            w_gate_pos: [[0; OUT_CHUNKS]; OUT_NEURONS],
+            w_gate_neg: [[0; OUT_CHUNKS]; OUT_NEURONS],
+            gate_thresh: [0; OUT_NEURONS],
+            read_thresh: [0; OUT_NEURONS],
+        };
+
+        let mut state = seed;
+        let mut s0 = splitmix64(&mut state) | 1;
+        let mut s1 = splitmix64(&mut state) | 1;
+        let mut s2 = splitmix64(&mut state) | 1;
+        let mut s3 = splitmix64(&mut state) | 1;
+
+        // Initialize memory slots with random patterns
+        for s in 0..OUT_NEURONS {
+            let mem_pos = &mut result.mem_pos[s];
+            let mem_neg = &mut result.mem_neg[s];
+
+            // Initialize gate weights
+            let gate_pos = &mut result.w_gate_pos[s];
+            let gate_neg = &mut result.w_gate_neg[s];
+
+            for c in 0..OUT_CHUNKS {
+                s0 = xorshift64(s0);
+                s1 = xorshift64(s1);
+                s2 = xorshift64(s2);
+                s3 = xorshift64(s3);
+
+                mem_pos[c] = s0;
+                mem_neg[c] = s1;
+                gate_pos[c] = s2;
+                gate_neg[c] = s3;
+            }
+
+            // Set threshold for this neuron - small positive value to allow initial reads
+            result.read_thresh[s] = (OUT_CHUNKS * 2) as i32;
+            result.gate_thresh[s] = (OUT_CHUNKS * 2) as i32;
+        }
+
+        result
     }
 
     /// Perform a forward pass through the scratchpad layer.
