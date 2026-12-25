@@ -25,6 +25,7 @@ impl NueralNet {
         save_to_file(path, self)
     }
 
+    /*
     // You might you these other wrapper functions in another project.
     fn load<P: AsRef<std::path::Path>>(path: P) -> std::io::Result<Box<Self>> {
         load_from_file(path)
@@ -36,7 +37,7 @@ impl NueralNet {
 
     fn recv_tcp(bind_addr: &str) -> std::io::Result<Box<Self>> {
         recv_over_tcp(bind_addr)
-    }
+    }*/
 
     #[inline(always)]
     fn full_forward(&mut self, inputs: [u64; 2]) -> u64 {
