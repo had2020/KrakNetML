@@ -550,7 +550,7 @@ impl<const IN_CHUNKS: usize, const OUT_NEURONS: usize, const OUT_CHUNKS: usize>
     /// Processes a sequence of tokens, projecting each into ternary Q/K/V
     /// representations, computing attention scores, and accumulating weighted
     /// values based on attention masks.
-    pub fn forward<const SEQ_LEN: usize>(
+    pub fn forward_seq_len<const SEQ_LEN: usize>(
         &self,
         seq: &[[u64; IN_CHUNKS]; SEQ_LEN],
         out: &mut [[u64; OUT_CHUNKS]; SEQ_LEN],
@@ -593,6 +593,56 @@ impl<const IN_CHUNKS: usize, const OUT_NEURONS: usize, const OUT_CHUNKS: usize>
                 }
                 out[i][c] = word;
             }
+        }
+    }
+
+    /// Perform a single-token attention forward pass against a context sequence.
+    ///
+    /// - `inputs`: current query token (`&[u64; IN_CHUNKS]`).
+    /// - `seq`: context tokens to attend over (`&[[u64; IN_CHUNKS]]`).
+    /// - `outputs`: packed binary output (`&mut [u64; OUT_CHUNKS]`).
+    pub fn forward(
+        &self,
+        inputs: &[u64; IN_CHUNKS],
+        seq: &[[u64; IN_CHUNKS]],
+        outputs: &mut [u64; OUT_CHUNKS],
+    ) {
+        let mut q = [(0u64, 0u64); OUT_CHUNKS];
+        let mut k = [(0u64, 0u64); OUT_CHUNKS];
+        let mut v = [(0u64, 0u64); OUT_CHUNKS];
+
+        project_token_u64(&self.q_weights, inputs, self.proj_thresh, &mut q);
+
+        let mut acc = [0i32; OUT_NEURONS];
+
+        for tok in seq {
+            project_token_u64(&self.k_weights, tok, self.proj_thresh, &mut k);
+
+            let score = dot_chunks(&q, &k);
+
+            if score >= self.attn_thresh {
+                project_token_u64(&self.v_weights, tok, self.proj_thresh, &mut v);
+
+                for c in 0..OUT_CHUNKS {
+                    let vp_word = v[c].0;
+                    let vn_word = v[c].1;
+                    let base = c << 6;
+                    for b in 0..64 {
+                        let vp = ((vp_word >> b) & 1) as i32;
+                        let vn = ((vn_word >> b) & 1) as i32;
+                        acc[base + b] += vp - vn;
+                    }
+                }
+            }
+        }
+
+        for c in 0..OUT_CHUNKS {
+            let mut word = 0u64;
+            let base = c << 6;
+            for b in 0..64 {
+                word |= ((acc[base + b] > 0) as u64) << b;
+            }
+            outputs[c] = word;
         }
     }
 
