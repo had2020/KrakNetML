@@ -772,13 +772,8 @@ fn ge_mask(val: i32, threshold: i32) -> u64 {
 impl<const IN_CHUNKS: usize, const OUT_NEURONS: usize, const OUT_CHUNKS: usize>
     TrinarizedScratchpadLayer<IN_CHUNKS, OUT_NEURONS, OUT_CHUNKS>
 {
-    /// Initialize a new scratchpad layer with random weights and thresholds.
-    ///
-    /// Sets up random initial weights for memory slots and write gates,
-    /// and initializes thresholds to allow small amounts of read/write activation.
-    ///
-    /// # Arguments
-    /// * `seed` - Random seed for the pseudo-random number generator.
+    /// Initialize a new scratchpad layer with mutually exclusive random ternary
+    /// weights and zeroed read/write thresholds.
     #[inline(always)]
     pub fn new(seed: &mut u64) -> Self {
         const {
@@ -813,15 +808,15 @@ impl<const IN_CHUNKS: usize, const OUT_NEURONS: usize, const OUT_CHUNKS: usize>
                 s1 = xorshift64(s1);
                 s2 = xorshift64(s2);
                 s3 = xorshift64(s3);
-                mem_pos[c] = s0;
-                mem_neg[c] = s1;
-                w_gate_pos[c] = s2;
-                w_gate_neg[c] = s3;
-            }
 
-            let init_threshold = (OUT_CHUNKS * 32) as i32;
-            result.gate_thresh[n] = init_threshold;
-            result.read_thresh[n] = init_threshold;
+                let cm = s0 & s1;
+                let cg = s2 & s3;
+
+                mem_pos[c] = s0 & !cm;
+                mem_neg[c] = s1 & !cm;
+                w_gate_pos[c] = s2 & !cg;
+                w_gate_neg[c] = s3 & !cg;
+            }
         }
 
         result
