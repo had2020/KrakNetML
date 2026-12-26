@@ -442,29 +442,41 @@ pub struct TrinarizedAttentionLayer<
     attn_thresh: i32,
 }
 
-/// Computes the signed dot product between two vectors of ternary weights,
-/// where each vector is represented as a pair of bitfields `(pos, neg)`.
+/// Computes the dot product between ternary weights `(pos, neg)` and a
+/// binary input bitfield `x` (where bit 1 = +1, bit 0 = 0).
 #[inline(always)]
-fn dot_chunks<const N: usize>(a: &[(u64, u64); N], b: &[(u64, u64); N]) -> i32 {
-    let mut same = 0i32;
-    let mut diff = 0i32;
+fn dot_ternary_u64<const N: usize>(w: &[(u64, u64); N], x: &[u64; N]) -> i32 {
+    let mut pos = 0u32;
+    let mut neg = 0u32;
+
     for c in 0..N {
-        same += (a[c].0 & b[c].0).count_ones() as i32;
-        same += (a[c].1 & b[c].1).count_ones() as i32;
-        diff += (a[c].0 & b[c].1).count_ones() as i32;
-        diff += (a[c].1 & b[c].0).count_ones() as i32;
+        let xc = x[c];
+        pos += (w[c].0 & xc).count_ones();
+        neg += (w[c].1 & xc).count_ones();
     }
-    same - diff
+
+    (pos as i32) - (neg as i32)
 }
 
-/// Project a single token vector into ternary bitfields.
-///
-/// Projects a single token (represented as a pair of bitfields) into
-/// `OUT_CHUNKS` packed ternary bitfields using the given ternary weights.
+/// Ternary-ternary dot product for internal Q · K attention scores.
 #[inline(always)]
-fn project_token<const IN_CHUNKS: usize, const OUT_NEURONS: usize, const OUT_CHUNKS: usize>(
+fn dot_chunks<const N: usize>(a: &[(u64, u64); N], b: &[(u64, u64); N]) -> i32 {
+    let mut same = 0u32;
+    let mut diff = 0u32;
+    for c in 0..N {
+        same += (a[c].0 & b[c].0).count_ones();
+        same += (a[c].1 & b[c].1).count_ones();
+        diff += (a[c].0 & b[c].1).count_ones();
+        diff += (a[c].1 & b[c].0).count_ones();
+    }
+    (same as i32) - (diff as i32)
+}
+
+/// Projects a single binary token `[u64; IN_CHUNKS]` into ternary bitfields.
+#[inline(always)]
+fn project_token_u64<const IN_CHUNKS: usize, const OUT_NEURONS: usize, const OUT_CHUNKS: usize>(
     weights: &[[(u64, u64); IN_CHUNKS]; OUT_NEURONS],
-    x: &[(u64, u64); IN_CHUNKS],
+    x: &[u64; IN_CHUNKS],
     thresh: i32,
     out: &mut [(u64, u64); OUT_CHUNKS],
 ) {
@@ -473,7 +485,7 @@ fn project_token<const IN_CHUNKS: usize, const OUT_NEURONS: usize, const OUT_CHU
     }
 
     for n in 0..OUT_NEURONS {
-        let score = dot_chunks(&weights[n], x);
+        let score = dot_ternary_u64(&weights[n], x);
         let pos_bit = (score > thresh) as u64;
         let neg_bit = (score < -thresh) as u64;
 
@@ -540,7 +552,7 @@ impl<const IN_CHUNKS: usize, const OUT_NEURONS: usize, const OUT_CHUNKS: usize>
     /// values based on attention masks.
     pub fn forward<const SEQ_LEN: usize>(
         &self,
-        seq: &[[(u64, u64); IN_CHUNKS]; SEQ_LEN],
+        seq: &[[u64; IN_CHUNKS]; SEQ_LEN],
         out: &mut [[(u64, u64); OUT_CHUNKS]; SEQ_LEN],
     ) {
         let mut q = [[(0u64, 0u64); OUT_CHUNKS]; SEQ_LEN];
@@ -548,9 +560,9 @@ impl<const IN_CHUNKS: usize, const OUT_NEURONS: usize, const OUT_CHUNKS: usize>
         let mut v = [[(0u64, 0u64); OUT_CHUNKS]; SEQ_LEN];
 
         for t in 0..SEQ_LEN {
-            project_token(&self.q_weights, &seq[t], self.proj_thresh, &mut q[t]);
-            project_token(&self.k_weights, &seq[t], self.proj_thresh, &mut k[t]);
-            project_token(&self.v_weights, &seq[t], self.proj_thresh, &mut v[t]);
+            project_token_u64(&self.q_weights, &seq[t], self.proj_thresh, &mut q[t]);
+            project_token_u64(&self.k_weights, &seq[t], self.proj_thresh, &mut k[t]);
+            project_token_u64(&self.v_weights, &seq[t], self.proj_thresh, &mut v[t]);
         }
 
         for i in 0..SEQ_LEN {
@@ -695,36 +707,28 @@ pub struct TrinarizedScratchpadLayer<
     pub read_thresh: [i32; OUT_NEURONS],
 }
 
-/// Compute dot product between input and slot bitfields.
-///
-/// Computes the signed dot product between an input vector and a
-/// memory slot, used for determining read/write activation.
+/// Computes the signed dot product between a binary input `x` (bit 1 = +1, bit 0 = 0)
+/// and a ternary memory/gate slot `(slot_pos, slot_neg)`.
 #[inline(always)]
-#[allow(dead_code)]
-fn slot_dot<const OUT_CHUNKS: usize>(
-    in_pos: &[u64; OUT_CHUNKS],
-    in_neg: &[u64; OUT_CHUNKS],
+fn slot_dot_u64<const OUT_CHUNKS: usize>(
+    x: &[u64; OUT_CHUNKS],
     slot_pos: &[u64; OUT_CHUNKS],
     slot_neg: &[u64; OUT_CHUNKS],
 ) -> i32 {
-    let mut same = 0i32;
-    let mut diff = 0i32;
+    let mut pos = 0u32;
+    let mut neg = 0u32;
     for c in 0..OUT_CHUNKS {
-        same += (slot_pos[c] & in_pos[c]).count_ones() as i32;
-        same += (slot_neg[c] & in_neg[c]).count_ones() as i32;
-        diff += (slot_pos[c] & in_neg[c]).count_ones() as i32;
-        diff += (slot_neg[c] & in_pos[c]).count_ones() as i32;
+        let xc = x[c];
+        pos += (slot_pos[c] & xc).count_ones();
+        neg += (slot_neg[c] & xc).count_ones();
     }
-    same - diff
+    (pos as i32) - (neg as i32)
 }
 
-/// Check if a value meets or exceeds a threshold.
-///
-/// Returns a bitfield mask where all bits are set to 1 if `val >= threshold`,
-/// otherwise all bits are set to 0.
+/// Returns `!0u64` (all 64 bits set) if `val >= threshold`, otherwise `0u64`.
 #[inline(always)]
 fn ge_mask(val: i32, threshold: i32) -> u64 {
-    (val >= threshold) as u64
+    ((val >= threshold) as u64).wrapping_neg()
 }
 
 impl<const IN_CHUNKS: usize, const OUT_NEURONS: usize, const OUT_CHUNKS: usize>
@@ -791,8 +795,7 @@ impl<const IN_CHUNKS: usize, const OUT_NEURONS: usize, const OUT_CHUNKS: usize>
     /// memory based on write gates activated by the input.
     pub fn forward(
         &mut self,
-        in_pos: &[u64; OUT_CHUNKS],
-        in_neg: &[u64; OUT_CHUNKS],
+        x: &[u64; OUT_CHUNKS],
         out_pos: &mut [u64; OUT_CHUNKS],
         out_neg: &mut [u64; OUT_CHUNKS],
     ) {
@@ -800,7 +803,7 @@ impl<const IN_CHUNKS: usize, const OUT_NEURONS: usize, const OUT_CHUNKS: usize>
         let mut acc_neg = [0u64; OUT_CHUNKS];
 
         for s in 0..OUT_NEURONS {
-            let r_score = slot_dot(in_pos, in_neg, &self.mem_pos[s], &self.mem_neg[s]);
+            let r_score = slot_dot_u64(x, &self.mem_pos[s], &self.mem_neg[s]);
             let r_mask = ge_mask(r_score, self.read_thresh[s]);
 
             for c in 0..OUT_CHUNKS {
@@ -816,15 +819,12 @@ impl<const IN_CHUNKS: usize, const OUT_NEURONS: usize, const OUT_CHUNKS: usize>
         }
 
         for s in 0..OUT_NEURONS {
-            let w_score = slot_dot(in_pos, in_neg, &self.w_gate_pos[s], &self.w_gate_neg[s]);
+            let w_score = slot_dot_u64(x, &self.w_gate_pos[s], &self.w_gate_neg[s]);
             let w_mask = ge_mask(w_score, self.gate_thresh[s]);
 
             for c in 0..OUT_CHUNKS {
-                let np = (self.mem_pos[s][c] & !w_mask) | (in_pos[c] & w_mask);
-                let nn = (self.mem_neg[s][c] & !w_mask) | (in_neg[c] & w_mask);
-                let conflict = np & nn;
-                self.mem_pos[s][c] = np & !conflict;
-                self.mem_neg[s][c] = nn & !conflict;
+                self.mem_pos[s][c] = (self.mem_pos[s][c] & !w_mask) | (x[c] & w_mask);
+                self.mem_neg[s][c] &= !w_mask;
             }
         }
     }

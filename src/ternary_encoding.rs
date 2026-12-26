@@ -7,7 +7,6 @@
 
 /// Compile-time lookup table mapping decimal `0..=64` to 4x 2-bit packed trits in a `u8`.
 /// Layout: [t3: bits 7..6][t2: bits 5..4][t1: bits 3..2][t0: bits 1..0]
-/// Size: 65 bytes (fits in ~1 L1 cache line).
 #[repr(align(64))]
 struct AlignedLut([u8; 65]);
 
