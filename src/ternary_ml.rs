@@ -553,7 +553,7 @@ impl<const IN_CHUNKS: usize, const OUT_NEURONS: usize, const OUT_CHUNKS: usize>
     pub fn forward<const SEQ_LEN: usize>(
         &self,
         seq: &[[u64; IN_CHUNKS]; SEQ_LEN],
-        out: &mut [[(u64, u64); OUT_CHUNKS]; SEQ_LEN],
+        out: &mut [[u64; OUT_CHUNKS]; SEQ_LEN],
     ) {
         let mut q = [[(0u64, 0u64); OUT_CHUNKS]; SEQ_LEN];
         let mut k = [[(0u64, 0u64); OUT_CHUNKS]; SEQ_LEN];
@@ -571,30 +571,27 @@ impl<const IN_CHUNKS: usize, const OUT_NEURONS: usize, const OUT_CHUNKS: usize>
             for j in 0..SEQ_LEN {
                 let score = dot_chunks(&q[i], &k[j]);
 
-                let mask = (score >= self.attn_thresh) as i32;
-                let neg_mask = -mask;
-
-                if neg_mask != 0 {
-                    for n in 0..OUT_NEURONS {
-                        let c = n >> 6;
-                        let b = n & 63;
-                        let vp = ((v[j][c].0 >> b) & 1) as i32;
-                        let vn = ((v[j][c].1 >> b) & 1) as i32;
-                        acc[n] += vp - vn;
+                if score >= self.attn_thresh {
+                    for c in 0..OUT_CHUNKS {
+                        let vp_word = v[j][c].0;
+                        let vn_word = v[j][c].1;
+                        let base = c << 6;
+                        for b in 0..64 {
+                            let vp = ((vp_word >> b) & 1) as i32;
+                            let vn = ((vn_word >> b) & 1) as i32;
+                            acc[base + b] += vp - vn;
+                        }
                     }
                 }
             }
 
             for c in 0..OUT_CHUNKS {
-                out[i][c] = (0, 0);
-            }
-            for n in 0..OUT_NEURONS {
-                let c = n >> 6;
-                let b = n & 63;
-                let pos = (acc[n] > 0) as u64;
-                let neg = (acc[n] < 0) as u64;
-                out[i][c].0 |= pos << b;
-                out[i][c].1 |= neg << b;
+                let mut word = 0u64;
+                let base = c << 6;
+                for b in 0..64 {
+                    word |= ((acc[base + b] > 0) as u64) << b;
+                }
+                out[i][c] = word;
             }
         }
     }
