@@ -1,4 +1,4 @@
-use krak_net_ml::binary_ste_ml::BinarizedSTELayer;
+use krak_net_ml::binary_ml::BinarizedLayer;
 use krak_net_ml::fs_net_helpers::*;
 use krak_net_ml::prng_helpers::*;
 use std::sync::Arc;
@@ -8,19 +8,19 @@ use std::thread;
 #[repr(C, align(64))]
 struct NueralNet {
     // in: [2 chunks 128 bits] -> out: [4 chunks 256 neurons]
-    l0: BinarizedSTELayer<2, 256, 4>,
+    l0: BinarizedLayer<2, 256, 4>,
     // in: [4 chunks 256 bits] -> out: [2 chunks 128 neurons]
-    l1: BinarizedSTELayer<4, 128, 2>,
+    l1: BinarizedLayer<4, 128, 2>,
     // in: [2 chunks 128 bits] -> out: [1 chunk   64 neurons]
-    l2: BinarizedSTELayer<2, 64, 1>,
+    l2: BinarizedLayer<2, 64, 1>,
 }
 
 impl NueralNet {
     fn new(mut seed: u64) -> Self {
         Self {
-            l0: BinarizedSTELayer::new(&mut seed),
-            l1: BinarizedSTELayer::new(&mut seed),
-            l2: BinarizedSTELayer::new(&mut seed),
+            l0: BinarizedLayer::new(&mut seed),
+            l1: BinarizedLayer::new(&mut seed),
+            l2: BinarizedLayer::new(&mut seed),
         }
     }
 
