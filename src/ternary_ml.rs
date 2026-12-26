@@ -79,8 +79,8 @@ impl<const IN_CHUNKS: usize, const OUT_NEURONS: usize, const OUT_CHUNKS: usize>
 {
     /// Creates a new leaky spiking layer with random initial weights.
     ///
-    /// Uses a PRNG seed to initialize ternary weights (positive/negative bitmasks) for
-    /// each neuron's connections and sets thresholds to a reasonable initial value.
+    /// Uses a PRNG seed to initialize mutually exclusive ternary weights
+    /// `(pos, neg)` for each neuron, with thresholds and leak state at `0`.
     #[inline(always)]
     pub fn new(seed: &mut u64) -> Self {
         const {
@@ -98,24 +98,17 @@ impl<const IN_CHUNKS: usize, const OUT_NEURONS: usize, const OUT_CHUNKS: usize>
 
         let mut s0 = splitmix64(seed) | 1;
         let mut s1 = splitmix64(seed) | 1;
-        let mut s2 = splitmix64(seed) | 1;
-        let mut s3 = splitmix64(seed) | 1;
 
         for n in 0..OUT_NEURONS {
             let weights = &mut result.weights[n];
-            let threshold = &mut result.thresholds[n];
 
             for c in 0..IN_CHUNKS {
                 s0 = xorshift64(s0);
                 s1 = xorshift64(s1);
-                s2 = xorshift64(s2);
-                s3 = xorshift64(s3);
 
-                weights[c] = (s0, s1);
+                let conflict = s0 & s1;
+                weights[c] = (s0 & !conflict, s1 & !conflict);
             }
-
-            let init_threshold = (IN_CHUNKS * 32) as i32;
-            *threshold = init_threshold;
         }
 
         result
@@ -270,8 +263,8 @@ impl<const IN_CHUNKS: usize, const OUT_NEURONS: usize, const OUT_CHUNKS: usize>
 {
     /// Creates a new trinarized spiking layer with random initial weights.
     ///
-    /// Uses a PRNG seed to initialize ternary weights (positive/negative bitmasks) for
-    /// each neuron's connections and sets thresholds to a reasonable initial value.
+    /// Uses a PRNG seed to initialize mutually exclusive ternary weights
+    /// `(pos, neg)` for each neuron and initializes thresholds to `0`.
     #[inline(always)]
     pub fn new(seed: &mut u64) -> Self {
         const {
@@ -288,24 +281,17 @@ impl<const IN_CHUNKS: usize, const OUT_NEURONS: usize, const OUT_CHUNKS: usize>
 
         let mut s0 = splitmix64(seed) | 1;
         let mut s1 = splitmix64(seed) | 1;
-        let mut s2 = splitmix64(seed) | 1;
-        let mut s3 = splitmix64(seed) | 1;
 
         for n in 0..OUT_NEURONS {
             let weights = &mut result.weights[n];
-            let threshold = &mut result.thresholds[n];
 
             for c in 0..IN_CHUNKS {
                 s0 = xorshift64(s0);
                 s1 = xorshift64(s1);
-                s2 = xorshift64(s2);
-                s3 = xorshift64(s3);
 
-                weights[c] = (s0, s1);
+                let conflict = s0 & s1;
+                weights[c] = (s0 & !conflict, s1 & !conflict);
             }
-
-            let init_threshold = (IN_CHUNKS * 32) as i32;
-            *threshold = init_threshold;
         }
 
         result
