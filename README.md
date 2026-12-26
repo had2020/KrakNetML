@@ -47,18 +47,20 @@ cargo run --release --example xor_binary_st
 Note single-threaded runs will take much longer, 
 this crate is best when multi-threaded and cluster computed
 
+```bash
 cargo run --release --example xor_binary_st
+```
 
 ## Clean ABI
 Setup your network's layers.
 ```rust
 struct NueralNet {
     // in: [2 chunks 128 bits] -> out: [4 chunks 256 neurons]
-    l0: BinarizedSTELayer<2, 256, 4>,
+    l0: BinarizedLayer<2, 256, 4>,
     // in: [4 chunks 256 bits] -> out: [2 chunks 128 neurons]
-    l1: BinarizedSTELayer<4, 128, 2>,
+    l1: BinarizedLayer<4, 128, 2>,
     // in: [2 chunks 128 bits] -> out: [1 chunk   64 neurons]
-    l2: BinarizedSTELayer<2, 64, 1>,
+    l2: BinarizedLayer<2, 64, 1>,
 }
 ```
 Then setup a full forward pass, and muation helper wrapper functions.
@@ -66,9 +68,9 @@ Then setup a full forward pass, and muation helper wrapper functions.
 impl NueralNet {
     fn new(mut seed: u64) -> Self {
         Self {
-            l0: BinarizedSTELayer::new(&mut seed),
-            l1: BinarizedSTELayer::new(&mut seed),
-            l2: BinarizedSTELayer::new(&mut seed),
+            l0: BinarizedLayer::new(&mut seed),
+            l1: BinarizedLayer::new(&mut seed),
+            l2: BinarizedLayer::new(&mut seed),
         }
     }
     fn full_forward(&mut self, inputs: [u64; 2]) -> u64 {
