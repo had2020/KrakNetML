@@ -28,6 +28,7 @@
 //! - `fs_net_helpers` File I/O and TCP network transport for model persistence.
 
 pub mod binary_encoding;
+pub mod binary_ml;
 pub mod binary_ste_ml;
 pub mod fs_net_helpers;
 pub mod prng_helpers;

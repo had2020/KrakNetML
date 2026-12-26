@@ -58,6 +58,7 @@ fn mutate_ternary_chunk(p: u64, n: u64, m: u64, d: u64) -> (u64, u64) {
 /// `TrinarizedLeakySpikingLayer` implements a leaky spiking neuron layer with
 /// membrane potential decay. This layer maintains internal state (`leak`) that
 /// persists across forward passes and decays by 25% each step (right shift by 2).
+#[derive(Clone, Copy)]
 #[repr(C, align(64))]
 pub struct TrinarizedLeakySpikingLayer<
     const IN_CHUNKS: usize,
@@ -248,6 +249,7 @@ impl<const IN_CHUNKS: usize, const OUT_NEURONS: usize, const OUT_CHUNKS: usize>
 /// This encoding allows representing sparse, ternary-weighted neural
 /// networks using compact 64-bit bitfields, where each bit of the bitfield
 /// directly represents a ternary weight.
+#[derive(Clone, Copy)]
 #[repr(C, align(64))]
 pub struct TrinarizedSpikingLayer<
     const IN_CHUNKS: usize,
@@ -406,6 +408,7 @@ impl<const IN_CHUNKS: usize, const OUT_NEURONS: usize, const OUT_CHUNKS: usize>
 /// mechanism suitable for processing sequences of tokens. Each token in the
 /// sequence is projected into ternary Q/K/V representations, and attention
 /// scores are computed between query and key tokens.
+#[derive(Clone, Copy)]
 #[repr(C, align(64))]
 pub struct TrinarizedAttentionLayer<
     const IN_CHUNKS: usize,
@@ -720,6 +723,7 @@ impl<const IN_CHUNKS: usize, const OUT_NEURONS: usize, const OUT_CHUNKS: usize>
 /// memory layer that supports both reading from and writing to memory
 /// slots. Each memory slot can be in one of three states: empty, written,
 /// or read.
+#[derive(Clone, Copy)]
 #[repr(C, align(64))]
 pub struct TrinarizedScratchpadLayer<
     const IN_CHUNKS: usize,
