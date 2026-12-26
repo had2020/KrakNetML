@@ -47,10 +47,6 @@ cargo run --release --example xor_binary_st
 Note single-threaded runs will take much longer, 
 this crate is best when multi-threaded and cluster computed
 
-```bash
-cargo run --release --example xor_binary_st
-```
-
 ## Clean ABI
 Setup your network's layers.
 ```rust
