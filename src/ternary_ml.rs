@@ -501,6 +501,8 @@ impl<const IN_CHUNKS: usize, const OUT_NEURONS: usize, const OUT_CHUNKS: usize>
         let mut s1 = splitmix64(seed) | 1;
         let mut s2 = splitmix64(seed) | 1;
         let mut s3 = splitmix64(seed) | 1;
+        let mut s4 = splitmix64(seed) | 1;
+        let mut s5 = splitmix64(seed) | 1;
 
         for n in 0..OUT_NEURONS {
             let q = &mut q_weights[n];
@@ -508,26 +510,29 @@ impl<const IN_CHUNKS: usize, const OUT_NEURONS: usize, const OUT_CHUNKS: usize>
             let v = &mut v_weights[n];
 
             for c in 0..IN_CHUNKS {
-                let v0 = xorshift64(s0);
-                let v1 = xorshift64(s1);
                 s0 = xorshift64(s0);
                 s1 = xorshift64(s1);
                 s2 = xorshift64(s2);
                 s3 = xorshift64(s3);
-                q[c] = (s0, s1);
-                k[c] = (s2, s3);
-                v[c] = (v0, v1);
+                s4 = xorshift64(s4);
+                s5 = xorshift64(s5);
+
+                let cq = s0 & s1;
+                let ck = s2 & s3;
+                let cv = s4 & s5;
+
+                q[c] = (s0 & !cq, s1 & !cq);
+                k[c] = (s2 & !ck, s3 & !ck);
+                v[c] = (s4 & !cv, s5 & !cv);
             }
         }
-
-        let init_thresh = (IN_CHUNKS * 32) as i32;
 
         Self {
             q_weights,
             k_weights,
             v_weights,
-            proj_thresh: init_thresh,
-            attn_thresh: init_thresh,
+            proj_thresh: 0,
+            attn_thresh: -(OUT_CHUNKS as i32 * 2),
         }
     }
 
