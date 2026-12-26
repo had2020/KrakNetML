@@ -1,6 +1,6 @@
 [package]
 name = "krak_net_ml"
-version = "0.0.1"
+version = "0.0.2"
 edition = "2024"
 authors = ["Hadrian Lazic"]
 description = "Zero-dependency bitwise and ternary neural network framework featuring Binary STE, Spiking, Leaky Integrate-and-Fire (LIF), Attention, and Scratchpad layers built on discrete integer arithmetic and POPCNT."
