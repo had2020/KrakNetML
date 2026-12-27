@@ -8,3 +8,9 @@ Shift-Register Delay Line Layer** — `[u64; N]` ring buffer with an evolvable b
 Butterfly / Benes Permutation Layer** — Delta-swap bit routing across `u64` or `[u64; 8]` for $O(\log N)$ signal mixing without dense weights.
 LUT4 Gate Layer** — 4-bit nibble inputs indexed into evolvable `u16` Boolean truth tables (1-to-1 mappable to FPGA LUT4s).
 */
+
+#[derive(Clone, Copy)]
+#[repr(C, align(64))]
+pub struct OISCVmLayer<const IN_CHUNKS: usize, const OUT_NEURONS: usize, const OUT_CHUNKS: usize> {
+    pub registers: [[u64; IN_CHUNKS]; OUT_NEURONS],
+}

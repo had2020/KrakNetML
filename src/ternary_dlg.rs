@@ -12,6 +12,7 @@ impl<const IN_CHUNKS: usize, const OUT_NEURONS: usize, const OUT_CHUNKS: usize>
     pub fn tesslation_adjest() {}
 
     // rest TODO!
+    pub fn merge() {}
     pub fn apply_shadow_delta() {}
     pub fn deadzone_shift() {}
     pub fn xor_perturb_step() {}
