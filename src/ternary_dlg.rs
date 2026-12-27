@@ -89,7 +89,10 @@ impl<const IN_CHUNKS: usize, const OUT_NEURONS: usize, const OUT_CHUNKS: usize>
 
     // rest TODO!
     pub fn merge() {}
-    pub fn apply_shadow_delta() {}
+
+    pub fn apply_shadow_delta() {
+        //TODO!
+    }
 
     /// Adjusts the ternary zero-zone dynamically.
     /// Raises or lowers the threshold for each neuron, pruning weak synapses

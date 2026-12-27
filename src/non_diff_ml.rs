@@ -1,7 +1,9 @@
 //TODO!
 /*
 MISC VM Layer** — Branchless 8-opcode virtual machine (`NOP`, `XOR`, `AND`, `OR`, `SHL`, `SHR`, `NOT`, `ADD_WRAP`) over a `[u64; 4]` register bank, driven by 8-bit sliced activations.
-[PERHAPS MOVE TO CROSS TALK] 1D Elementary Cellular Automata (ECA) Layer** — Bit-parallel circular ring update on `u64` / `[u64; 8]` using an evolvable `u8` rule byte for nonlinear neighborhood mixing.
+MEMSISTOR Layer
+SharedMISC Opcode Layer One set of mutating instructions shared across the whole layer
+1D Elementary Cellular Automata (ECA) Layer** — Bit-parallel circular ring update on `u64` / `[u64; 8]` using an evolvable `u8` rule byte for nonlinear neighborhood mixing.
 Kanerva SDM / Hamming Lookup Layer** — Cache-aligned `[u64; 4]` key-value pairs with Hamming distance threshold matching for direct read/write memorization.
 Bloom Filter / Bitset Memory Layer** — Fixed-size bit array (e.g., 512 bytes) with hash-masked read/write modes for tracking seen states/patterns.
 Shift-Register Delay Line Layer** — `[u64; N]` ring buffer with an evolvable bitmask selecting past time steps to XOR into the current activation.
@@ -11,13 +13,55 @@ LUT4 Gate Layer** — 4-bit nibble inputs indexed into evolvable `u16` Boolean t
 
 #[derive(Clone, Copy)]
 #[repr(C, align(64))]
-pub struct MISCVmLayer<const IN_CHUNKS: usize, const OUT_NEURONS: usize, const OUT_CHUNKS: usize> {
+pub struct SoftMISCVmLayer<
+    const IN_CHUNKS: usize,
+    const OUT_NEURONS: usize,
+    const OUT_CHUNKS: usize,
+> {
+    /// Left public mostly for unique inputs or other types of mutations.
+    pub registers: [[[u32; 2]; IN_CHUNKS]; OUT_NEURONS],
+}
+
+impl<const IN_CHUNKS: usize, const OUT_NEURONS: usize, const OUT_CHUNKS: usize>
+    SoftMISCVmLayer<IN_CHUNKS, OUT_NEURONS, OUT_CHUNKS>
+{
+    pub fn new() -> Self {
+        const {
+            assert!(
+                OUT_NEURONS == OUT_CHUNKS * 64,
+                "OUT_NEURONS must equal OUT_CHUNKS * 64"
+            )
+        };
+
+        let result = Self {
+            registers: [[[0, 0]; IN_CHUNKS]; OUT_NEURONS],
+        };
+        return result;
+    }
+
+    /// 4bits: OPCODES: { 0:XOR, 1:XNOR, 2:NAND, 3:POPCNT, 4:CLZ, 5:AND, 6:NOT, 7:OR, 8:ADD }
+    /// 2bits: dist_reg, 2bits: arg_reg
+    pub fn forward(&self, inputs: &[u64; IN_CHUNKS], outputs: &mut [u64; OUT_CHUNKS]) {
+        for chunk in 0..IN_CHUNKS {
+            //let opcode
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+#[repr(C, align(64))]
+pub struct HardMISCVmLayer<
+    const IN_CHUNKS: usize,
+    const OUT_NEURONS: usize,
+    const OUT_CHUNKS: usize,
+> {
+    pub instructions: [[u64; IN_CHUNKS]; OUT_NEURONS],
     /// Left public mostly for unique inputs or other types of mutations.
     pub registers: [[u64; IN_CHUNKS]; OUT_NEURONS],
 }
 
 impl<const IN_CHUNKS: usize, const OUT_NEURONS: usize, const OUT_CHUNKS: usize>
-    MISCVmLayer<IN_CHUNKS, OUT_NEURONS, OUT_CHUNKS>
+    HardMISCVmLayer<IN_CHUNKS, OUT_NEURONS, OUT_CHUNKS>
 {
     pub fn new(seed: &mut u64) -> Self {
         const {
@@ -28,12 +72,14 @@ impl<const IN_CHUNKS: usize, const OUT_NEURONS: usize, const OUT_CHUNKS: usize>
         };
 
         let result = Self {
+            instructions: [[0_u64; IN_CHUNKS]; OUT_NEURONS],
             registers: [[0_u64; IN_CHUNKS]; OUT_NEURONS],
         };
         return result;
     }
 
-    /// OPCODES: {0:XOR, 1:XNOR, 2:NAND, 3:POPCNT, 4:CLZ, 5:AND, 6:NOT, 7:OR, 8: }
+    /// OPCODES: { 0:XOR, 1:XNOR, 2:NAND, 3:POPCNT, 4:CLZ, 5:AND, 6:NOT, 7:OR, 8:ADD }
+    /// ARGs 1bit register dist
     pub fn forward(&self, inputs: &[u64; IN_CHUNKS], outputs: &mut [u64; OUT_CHUNKS]) {
         for out_chunk in 0..OUT_CHUNKS {
             for chunk in 0..IN_CHUNKS {}
