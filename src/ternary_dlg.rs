@@ -3,6 +3,8 @@ use crate::ternary_ml::TrinarizedSpikingLayer;
 impl<const IN_CHUNKS: usize, const OUT_NEURONS: usize, const OUT_CHUNKS: usize>
     TrinarizedSpikingLayer<IN_CHUNKS, OUT_NEURONS, OUT_CHUNKS>
 {
+    pub fn binary_coordinate_descent() {}
+
     /*
     Tesslation learning is for binary and ternary neural networks,
     so far I understand that it is a method of mutating weights

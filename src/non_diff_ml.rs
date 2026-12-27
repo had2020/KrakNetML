@@ -11,6 +11,14 @@ LUT4 Gate Layer** — 4-bit nibble inputs indexed into evolvable `u16` Boolean t
 
 #[derive(Clone, Copy)]
 #[repr(C, align(64))]
-pub struct OISCVmLayer<const IN_CHUNKS: usize, const OUT_NEURONS: usize, const OUT_CHUNKS: usize> {
+pub struct MISCVmLayer<const IN_CHUNKS: usize, const OUT_NEURONS: usize, const OUT_CHUNKS: usize> {
     pub registers: [[u64; IN_CHUNKS]; OUT_NEURONS],
+}
+
+impl<const IN_CHUNKS: usize, const OUT_NEURONS: usize, const OUT_CHUNKS: usize>
+    MISCVmLayer<IN_CHUNKS, OUT_NEURONS, OUT_CHUNKS>
+{
+    pub fn new(seed: &mut u64) -> Self {}
+
+    pub fn forward(&self, inputs: &[u64; IN_CHUNKS], outputs: &mut [u64; OUT_CHUNKS]) {}
 }
