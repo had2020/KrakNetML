@@ -231,6 +231,10 @@ impl<const IN_CHUNKS: usize, const OUT_NEURONS: usize, const OUT_CHUNKS: usize>
             self.thresholds[n] = self.thresholds[n].saturating_add(delta);
         }
     }
+
+    pub fn reset_membrane_potential(&mut self) {
+        self.leak = [[0_i16; IN_CHUNKS]; OUT_NEURONS];
+    }
 }
 
 /// `TrinarizedSpikingLayer`
