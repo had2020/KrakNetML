@@ -88,7 +88,7 @@ impl<const IN_CHUNKS: usize, const OUT_NEURONS: usize, const OUT_CHUNKS: usize>
     pub fn tesslation_adjest() {}
 
     // rest TODO!
-    pub fn merge() {}
+    //pub fn merge() {} //do it perhaps in a differnet module
 
     pub fn apply_shadow_delta() {
         //TODO!

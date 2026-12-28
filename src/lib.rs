@@ -39,10 +39,11 @@ pub mod meta_learning;
 pub mod non_diff_ml;
 pub mod prng_helpers;
 pub mod termary_cross_talk;
+pub mod ternary_adv_ste;
 pub mod ternary_dlg; // d.l.g. discrete learning gradients
 pub mod ternary_encoding;
+pub mod ternary_merging;
 pub mod ternary_ml;
-pub mod ternary_ste;
 
 // Library code is all grouped in contained in modules for
 // organizational/maintenance purposes.

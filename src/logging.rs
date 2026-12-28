@@ -410,7 +410,7 @@ impl Heatmap {
         let width = IN_CHUNKS;
         let mut cells = vec![0usize; width * height]
             .into_iter()
-            .map(|c| [0, 0, 0])
+            .map(|_c| [0usize, 0usize, 0usize])
             .collect::<Vec<_>>();
 
         for n_idx in 0..OUT_NEURONS {
@@ -493,7 +493,7 @@ mod tests {
         use crate::ternary_ml::TrinarizedSpikingLayer;
 
         let mut seed = 42;
-        let layer = TrinarizedSpikingLayer::new(&mut seed);
+        let layer = TrinarizedSpikingLayer::<64, 64, 1>::new(&mut seed);
 
         let stats = analyze_layer(&layer);
         assert!(stats.sparsity_pct > 0.0);
