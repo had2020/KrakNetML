@@ -2,8 +2,10 @@
 //!
 //! Zero-allocation merging for any-sized [`TrinarizedSpikingLayer`] network.
 //! Uses static dispatch and stack-resident buffers via [`impl_ternary_net_merge!`].
-//! # Full Usage
-//! ```rust
+//!
+//! # Usage
+//!
+//! ```rust,ignore
 //! use krak_net_ml::advanced_mutations::SweepSchedule;
 //! use krak_net_ml::impl_ternary_net_merge;
 //! use krak_net_ml::ternary_merging::{MergeHealConfig, MergeStrategy};

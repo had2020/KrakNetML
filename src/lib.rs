@@ -27,16 +27,17 @@
 //! - `prng_helpers` PRNG (`splitmix64`, `xorshift64`), cycle-count timers, stack pointer access.
 //! - `fs_net_helpers` File I/O and TCP network transport for model persistence.
 
-pub mod binary_adv_mutation;
 pub mod binary_dlg;
 pub mod binary_encoding;
+pub mod binary_merging;
+pub mod binary_meta_learning;
 pub mod binary_ml;
 pub mod binary_ml_wgpu;
 pub mod binary_ste_ml;
+pub mod binary_tessellation;
 pub mod cross_talk;
 pub mod fs_net_helpers;
 pub mod mcp_harness;
-pub mod meta_learning;
 pub mod non_diff_ml;
 pub mod prng_helpers;
 pub mod ternary_adv_ste;
@@ -44,6 +45,7 @@ pub mod ternary_dlg; // d.l.g. discrete learning gradients
 pub mod ternary_encoding;
 pub mod ternary_logging;
 pub mod ternary_merging;
+pub mod ternary_meta_learning;
 pub mod ternary_ml;
 pub mod ternary_tessellation;
 
