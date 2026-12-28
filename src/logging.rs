@@ -1,35 +1,14 @@
 //! Advanced neural debugger and machine learning logger for KrakNetML.
 //!
 //! Provides diagnostic tools for analyzing ternary spiking neural layers:
-//! - **Spiking neuron activity tracing** - capture and analyze forward pass dynamics
-//! - **Heatmap visualization** - ternary weight/spike pattern analysis
-//! - **Layer statistics** - sparsity, threshold distribution, weight polarity
-//! - **Charge accumulation analysis** - per-neuron charge profiles during forward passes
+//! Spiking neuron activity tracing - capture and analyze forward pass dynamics
+//! Heatmap visualization** - ternary weight/spike pattern analysis
+//! Layer statistics** - sparsity, threshold distribution, weight polarity
+//! Charge accumulation analysis - per-neuron charge profiles during forward passes
 //!
 //! The logger operates by instrumenting the forward pass of `TrinarizedSpikingLayer`
 //! and recording internal states: ternary weight polarity, per-neuron charge accumulation,
 //! threshold crossing events, and output spike patterns.
-//!
-//! # Usage
-//!
-//! ```rust,ignore
-//! use crate::logging::{TracingLayer, SpikePattern, NeuralStats};
-//! use crate::ternary_ml::TrinarizedSpikingLayer;
-//!
-//! // Create a layer and tracing wrapper
-//! let mut layer: TrinarizedSpikingLayer<64, 64, 1> = ...;
-//! let mut tracer = TracingLayer::wrap(&layer);
-//!
-//! // Run forward pass and capture spike patterns
-//! let mut outputs = [0u64; 1];
-//! let inputs = [0xdeadbeef; 64];
-//! tracer.trace_forward(&inputs, &mut outputs);
-//!
-//! // Analyze results
-//! let stats = tracer.analyze(&inputs, &outputs);
-//! println!("Sparsity: {:.1}%", stats.sparsity_pct);
-//! println!("Average charge: {}", stats.avg_charge);
-//! ```
 
 use crate::ternary_ml::TrinarizedSpikingLayer;
 use std::collections::BTreeMap;

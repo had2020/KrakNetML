@@ -79,19 +79,6 @@ impl<const IN_CHUNKS: usize, const OUT_NEURONS: usize, const OUT_CHUNKS: usize>
         (!pos & neg, pos & !neg)
     }
 
-    /*
-    Tesslation learning is for binary and ternary neural networks,
-    so far I understand that it is a method of mutating weights
-    by going though the networks and filping sections and
-    tracking the change in the outputs to nearing the expected.
-     */
-    /// For the full tesslation you just focus on mutating a small seris of weights
-    /// in a select layer and mutate till an improvement is noticed.
-    pub fn patch_mutate() { /*TODO! */
-    }
-    pub fn pinpoint_mutate() { /*TODO! */
-    }
-
     // rest TODO!
     //pub fn merge() {} //do it perhaps in a differnet module
 
@@ -113,12 +100,13 @@ impl<const IN_CHUNKS: usize, const OUT_NEURONS: usize, const OUT_CHUNKS: usize>
         delta
     }
 
+    /* TODO in a hebbian learning module
     pub fn hebbian_surprise_update() { /*TODO! */
     }
     pub fn consolidate_lock_mask() { /*TODO! */
     }
     pub fn homeostatic_threshold_shift() { /*TODO! */
-    }
+    }*/
 }
 
 #[cfg(test)]
