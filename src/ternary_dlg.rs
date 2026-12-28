@@ -87,8 +87,10 @@ impl<const IN_CHUNKS: usize, const OUT_NEURONS: usize, const OUT_CHUNKS: usize>
      */
     /// For the full tesslation you just focus on mutating a small seris of weights
     /// in a select layer and mutate till an improvement is noticed.
-    pub fn patch_mutate() {}
-    pub fn pinpoint_mutate() {}
+    pub fn patch_mutate() { /*TODO! */
+    }
+    pub fn pinpoint_mutate() { /*TODO! */
+    }
 
     // rest TODO!
     //pub fn merge() {} //do it perhaps in a differnet module
@@ -111,9 +113,12 @@ impl<const IN_CHUNKS: usize, const OUT_NEURONS: usize, const OUT_CHUNKS: usize>
         delta
     }
 
-    pub fn hebbian_surprise_update() {}
-    pub fn consolidate_lock_mask() {}
-    pub fn homeostatic_threshold_shift() {}
+    pub fn hebbian_surprise_update() { /*TODO! */
+    }
+    pub fn consolidate_lock_mask() { /*TODO! */
+    }
+    pub fn homeostatic_threshold_shift() { /*TODO! */
+    }
 }
 
 #[cfg(test)]

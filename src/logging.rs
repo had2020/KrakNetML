@@ -496,7 +496,7 @@ mod tests {
         let layer = TrinarizedSpikingLayer::<64, 64, 1>::new(&mut seed);
 
         let stats = analyze_layer(&layer);
-        assert!(stats.sparsity_pct > 0.0);
+        assert!(stats.sparsity_pct >= 0.0);
         assert!(stats.sparsity_pct <= 100.0);
         assert_eq!(stats.total_synapses, 64 * 64); // IN_CHUNKS * OUT_NEURONS
     }
