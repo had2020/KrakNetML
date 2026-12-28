@@ -18,7 +18,7 @@ wgpu = ["dep:wgpu", "dep:bytemuck", "dep:pollster"]
 [dependencies]
 wgpu = { version = "31.0.1", optional = true }
 bytemuck = { version = "1.25.2", features = ["derive"], optional = true }
-pollster = { version = "*", optional = true } # pin via `cargo add pollster --optional`
+pollster = { version = "1.0.3", optional = true }
 
 [[example]]
 name = "xor_binary_wgpu"

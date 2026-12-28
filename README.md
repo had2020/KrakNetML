@@ -10,7 +10,7 @@ cargo add krak_net_ml
 
 A zero-dependency, bitwise (binary & ternary) neural network framework in Rust. 
 
-All forward passes and evolutionary training loops execute strictly on discrete integer arithmetic—`XOR`, `AND`, bit-shifts, masks, and hardware `POPCNT` (`count_ones`). Zero IEEE-754 floating-point MACs. Zero external crates beyond `std`.
+All forward passes and evolutionary training loops execute strictly on discrete integer arithmetic `XOR`, `AND`, bit-shifts, masks, and hardware `POPCNT` (`count_ones`). Zero IEEE-754 floating-point MACs. Zero external crates beyond `std`.
 
 ## Core Architecture
 * **Bitwise Execution Engine:** Replaces floating-point matrix multiplications with packed bit-vector operations (`u64`/`u128`), mapping directly to single-cycle ALU instructions and hardware population counts.
