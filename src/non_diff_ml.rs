@@ -19,7 +19,7 @@ pub struct SoftMISCVmLayer<
     const OUT_CHUNKS: usize,
 > {
     /// Left public mostly for unique inputs or other types of mutations.
-    pub registers: [[[u32; 2]; IN_CHUNKS]; OUT_NEURONS],
+    pub registers: [[[u16; 4]; IN_CHUNKS]; OUT_NEURONS],
 }
 
 impl<const IN_CHUNKS: usize, const OUT_NEURONS: usize, const OUT_CHUNKS: usize>
@@ -34,7 +34,7 @@ impl<const IN_CHUNKS: usize, const OUT_NEURONS: usize, const OUT_CHUNKS: usize>
         };
 
         let result = Self {
-            registers: [[[0, 0]; IN_CHUNKS]; OUT_NEURONS],
+            registers: [[[0; 4]; IN_CHUNKS]; OUT_NEURONS],
         };
         return result;
     }
@@ -42,8 +42,12 @@ impl<const IN_CHUNKS: usize, const OUT_NEURONS: usize, const OUT_CHUNKS: usize>
     /// 4bits: OPCODES: { 0:XOR, 1:XNOR, 2:NAND, 3:POPCNT, 4:CLZ, 5:AND, 6:NOT, 7:OR, 8:ADD }
     /// 2bits: dist_reg, 2bits: arg_reg
     pub fn forward(&self, inputs: &[u64; IN_CHUNKS], outputs: &mut [u64; OUT_CHUNKS]) {
-        for chunk in 0..IN_CHUNKS {
-            //let opcode
+        for i in 0..IN_CHUNKS {
+            let inst0 = inputs[i] & 0b1111_1111;
+            let inst1 = (inputs[i] & 0b1111_1111_0000_0000) >> 16;
+            let inst2 = (inputs[i] & 0b1111_1111_0000_0000_0000_0000) >> 24;
+            let inst3 = (inputs[i] & 0b1111_1111_0000_0000_0000_0000_0000_0000) >> 32;
+            //TODO!
         }
     }
 }
@@ -55,7 +59,7 @@ pub struct HardMISCVmLayer<
     const OUT_NEURONS: usize,
     const OUT_CHUNKS: usize,
 > {
-    pub instructions: [[u64; IN_CHUNKS]; OUT_NEURONS],
+    pub instructions: u16,
     /// Left public mostly for unique inputs or other types of mutations.
     pub registers: [[u64; IN_CHUNKS]; OUT_NEURONS],
 }
@@ -72,17 +76,17 @@ impl<const IN_CHUNKS: usize, const OUT_NEURONS: usize, const OUT_CHUNKS: usize>
         };
 
         let result = Self {
-            instructions: [[0_u64; IN_CHUNKS]; OUT_NEURONS],
+            instructions: 0,
             registers: [[0_u64; IN_CHUNKS]; OUT_NEURONS],
         };
         return result;
     }
 
-    /// OPCODES: { 0:XOR, 1:XNOR, 2:NAND, 3:POPCNT, 4:CLZ, 5:AND, 6:NOT, 7:OR, 8:ADD }
-    /// ARGs 1bit register dist
+    /// 4bits: OPCODES: { 0:XOR, 1:XNOR, 2:NAND, 3:POPCNT, 4:CLZ, 5:AND, 6:NOT, 7:OR, 8:ADD }
+    /// 2bits: dist_reg, 2bits: arg_reg
     pub fn forward(&self, inputs: &[u64; IN_CHUNKS], outputs: &mut [u64; OUT_CHUNKS]) {
-        for out_chunk in 0..OUT_CHUNKS {
-            for chunk in 0..IN_CHUNKS {}
+        for i in 0..OUT_CHUNKS {
+            //TODO!
         }
     }
 }
