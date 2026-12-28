@@ -11,7 +11,19 @@ keywords = ["neural-network", "bitwise", "ternary", "spiking", "zero-dependency"
 categories = ["artificial-intelligence", "algorithms", "embedded"]
 exclude = ["*.bin"]
 
+[features]
+default = []
+wgpu = ["dep:wgpu", "dep:bytemuck", "dep:pollster"]
+
 [dependencies]
+wgpu = { version = "31.0.1", optional = true }
+bytemuck = { version = "1.25.2", features = ["derive"], optional = true }
+pollster = { version = "*", optional = true } # pin via `cargo add pollster --optional`
+
+[[example]]
+name = "xor_binary_wgpu"
+path = "examples/xor_binary_wgpu.rs"
+required-features = ["wgpu"]
 
 [profile.release]
 opt-level = 3
