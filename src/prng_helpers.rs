@@ -65,3 +65,23 @@ mod prng_tests {
         assert!(cnt == cnt)
     }
 }
+
+#[inline(always)]
+pub fn next_u64(seed: &mut u64) -> u64 {
+    let mut x = *seed;
+    x ^= x >> 12;
+    x ^= x << 25;
+    x ^= x >> 27;
+    *seed = x;
+    x.wrapping_mul(0x2545_F491_4F6C_DD1D)
+}
+
+#[inline(always)]
+pub fn fast_range(r: u64, bound: usize) -> usize {
+    ((r as u128).wrapping_mul(bound as u128) >> 64) as usize
+}
+
+#[inline(always)]
+pub fn sparse_mask_8(seed: &mut u64) -> u64 {
+    next_u64(seed) & next_u64(seed) & next_u64(seed)
+}

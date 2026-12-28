@@ -377,7 +377,7 @@ impl<'a, const IN_CHUNKS: usize, const OUT_NEURONS: usize, const OUT_CHUNKS: usi
                 let neuron_weights = &self.layer.weights[n_idx];
                 let non_zero = neuron_weights
                     .iter()
-                    .filter(|&(w_pos, w_neg)| w_pos != 0 || w_neg != 0)
+                    .filter(|&&(wp, wn)| wp != 0u64 || wn != 0u64)
                     .count();
                 non_zero as f64 / IN_CHUNKS as f64
             })
