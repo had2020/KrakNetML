@@ -39,13 +39,13 @@ pub mod mcp_harness;
 pub mod meta_learning;
 pub mod non_diff_ml;
 pub mod prng_helpers;
-pub mod ternary_adv_mutation;
 pub mod ternary_adv_ste;
 pub mod ternary_dlg; // d.l.g. discrete learning gradients
 pub mod ternary_encoding;
 pub mod ternary_logging;
 pub mod ternary_merging;
 pub mod ternary_ml;
+pub mod ternary_tessellation;
 
 // Library code is all grouped in contained in modules for
 // organizational/maintenance purposes.
