@@ -18,14 +18,69 @@
 //! - **Dual-bitplane ternary weights**: Ternary weights (`-1, 0, +1`) stored as `(pos, neg)` bitmasks per neuron.
 //! - **Ternary LUT (64 bytes)**: Compile-time lookup table mapping `0..=64` to 4×2-bit packed trits.
 //!
-//! # Modules
+//! # Module Map
 //!
-//! - `binary_encoding` Fixed-point constants, thermometer encoding, dual-bitplane encoding.
-//! - `ternary_encoding` 2-bit packed trinary encoding/decoding, bitfield/tritfield operations.
-//! - `ternary_ml` Core neural layers (spiking, attention, scratchpad) and mutation functions.
-//! - `binary_ste_ml` Binary STE layer with shadow weights, backward propagation, and mutation.
-//! - `prng_helpers` PRNG (`splitmix64`, `xorshift64`), cycle-count timers, stack pointer access.
-//! - `fs_net_helpers` File I/O and TCP network transport for model persistence.
+//! ## Binary Layers
+//!
+//! - `binary_ml` — Core binary neural layer with forward pass (XNOR-popcount), evolutionary
+//!   mutation, and threshold-based firing.
+//! - `binary_ste_ml` — Binary Straight-Through Estimator layer with fixed-point shadow weights
+//!   (`FP_SHIFT`), backward propagation, evolutionary mutation, and raw-memory duplication via
+//!   `ptr::copy_nonoverlapping`.
+//! - `binary_dlg` — Discrete Learning Gradients for binary layers.
+//! - `binary_encoding` — Thermometer encoding/decoding, signed dual-bitplane encoding, L1 distance,
+//!   quantization, and fixed-point constants.
+//! - `binary_merging` — Arbitrary-depth binary network merging (BitwiseStochastic, ConsensusSparse,
+//!   NeuronCrossover strategies), conflict healing via Metropolis acceptance, and the
+//!   `impl_binary_net_merge!` macro for zero-allocation multi-layer merge-and-heal.
+//! - `binary_tessellation` — Zero-allocation mutation primitives for binary layers: `BitXorDelta`
+//!   undo tokens, sparsity-preserving rewiring, single-bit flips via register-resident LUT,
+//!   `BinarySweepSchedule`, and full-layer tessellation optimization.
+//! - `binary_ml_wgpu` — GPU-accelerated search via WGPU (`#[cfg(feature = "wgpu")`).
+//!   `WgpuSearchEngine` provides batch mutation search with WGSL shaders and host→device data transfer.
+//! - `binary_meta_learning` — *Unfinished/WIP* Meta-learning module for binary networks.
+//!
+//! ## Ternary Layers
+//!
+//! - `ternary_ml` — Core ternary neural layers: `TrinarizedSpikingLayer`,
+//!   `TrinarizedLeakySpikingLayer` (LIF decay via `leak -= leak >> 2`),
+//!   `TrinarizedAttentionLayer` (bitwise Q/K/V projections and dot-chunk scoring), and
+//!   `TrinarizedScratchpadLayer` (bitwise conflict cancellation with `reset()`).
+//! - `ternary_encoding` — 2-bit packed ternary encoding/decoding, bitfield/tritfield operations
+//!   (32 ternary neurons per `u64`), and strict thermometer decoding.
+//! - `ternary_adv_ste` — Advanced mutations for ternary spiking layers: `ChunkXorDelta` undo
+//!   tokens, sparsity-preserving rewiring, single-synapse mutations via LUT, `SweepSchedule`,
+//!   and annealed tessellation optimization.
+//! - `ternary_dlg` — Discrete Learning Gradients for ternary spiking layers.
+//! - `ternary_merging` — Ternary network merging (BitwiseStochastic, ConsensusSparse,
+//!   NeuronCrossover), conflict healing, and the `impl_ternary_net_merge!` macro for
+//!   zero-allocation multi-layer merge-and-heal.
+//! - `ternary_tessellation` — Ternary tessellation primitives including `ChunkXorDelta`,
+//!   `SweepSchedule`, and annealed tessellation passes.
+//! - `ternary_logging` — Neural network logging and analysis: `TracingLayer` (forward pass
+//!   tracing with spike pattern capture), `LayerStats` (neuron/synapse sparsity),
+//!   `NeuralStats` (aggregate statistics), `Heatmap`, and analysis functions
+//!   (`analyze_synapse`, `count_ternary_states`).
+//! - `ternary_meta_learning` — *Unfinished/WIP* Meta-learning module for ternary networks.
+//!
+//! ## Shared / Utility Modules
+//!
+//! - `prng_helpers` — Fast deterministic PRNGs (`splitmix64`, `xorshift64`, `next_u64`),
+//!   cycle-count timers (`get_cycle_count`), and stack pointer access.
+//! - `fs_net_helpers` — Raw binary model persistence (`save_to_file`, `load_from_file`) and TCP
+//!   transport (`send_over_tcp`, `recv_over_tcp`) for distributed evolutionary training.
+//! - `cross_talk` — Branchless inter-layer communication operators: toroidal mixing, CA rules
+//!   (Rule 30/90/110/150), lateral inhibition, ARX mixing, majority gating, strided XOR, and
+//!   gated XOR.
+//! - `non_diff_ml` — Non-differentiable ML utilities: `FloatShadowLayer` (floating-point shadow
+//!   teacher for STE quantization), `SoftMISCVmLayer`/`HardMISCVmLayer` (microcode ISA),
+//!   `MemristorLayer`, `KanervaSdmLayer`, `BloomMemoryLayer`, `ShiftRegisterDelayLayer`,
+//!   `ButterflyPermuteLayer`, `Lut4Layer`, and `Eca1DLayer`.
+//!
+//! ## Experimental Modules
+//!
+//! - `mcp_harness` — *Unfinished/WIP* MCP harness for LLM-managed network selection and mutation.
+//!
 
 pub mod binary_dlg;
 pub mod binary_encoding;

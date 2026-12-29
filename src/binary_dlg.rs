@@ -1,6 +1,25 @@
+//! Binary neuron layer operations.
+//!
+//! This module contains the implementation of binary weight operations for
+//! the `BinarizedLayer` struct. It provides:
+//!
+//! - **Coordinate descent optimization** that flips binary weights to reduce loss
+//! - **Loss computation** using sum-of-squared-differences
+//! - **Dynamic threshold adjustment** for synaptic pruning and activation
+//! - **Binary weight flipping** via bitwise inversion
+
 use crate::binary_ml::BinarizedLayer;
 use crate::prng_helpers::splitmix64;
 
+/// Binary neuron layer operations.
+///
+/// This module contains the implementation of binary weight operations for
+/// the `BinarizedLayer` struct. It provides:
+///
+/// - **Coordinate descent optimization** that flips binary weights to reduce loss
+/// - **Loss computation** using sum-of-squared-differences
+/// - **Dynamic threshold adjustment** for synaptic pruning and activation
+/// - **Binary weight flipping** via bitwise inversion
 impl<const IN_CHUNKS: usize, const OUT_NEURONS: usize, const OUT_CHUNKS: usize>
     BinarizedLayer<IN_CHUNKS, OUT_NEURONS, OUT_CHUNKS>
 {

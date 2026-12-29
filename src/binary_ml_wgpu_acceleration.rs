@@ -1,10 +1,54 @@
+//! # Binary ML GPU Acceleration
+//!
+//! GPU-accelerated mutation and forward-pass search for binary neural networks.
+//!
+//! This module provides a zero-cost abstraction over WebGPU compute shaders for
+//! performing fused mutation + forward evaluation of binary neural network layers.
+//! It is designed to batch-search through multiple mutated versions of a base layer
+//! in a single GPU dispatch, leveraging the WGPU backend.
+//!
+//! ## Architecture
+//!
+//! The module centers on three core components:
+//!
+//! - [`WgpuSearchEngine`]: Persistent GPU arena that holds the compiled compute
+//!   pipeline, buffer allocations, and bind groups. Construct once and reuse across
+//!   generations to avoid per-iteration shader compilation and VRAM allocation overhead.
+//!
+//! - [`RawSearchResult`]: Holds the original network plus flat Structure-of-Arrays
+//!   outputs for every mutation. Supports per-layer reconstruction via
+//!   [`RawSearchResult::reconstruct_net`], which zero-cost rebuilds any mutated
+//!   network from the SoA outputs.
+//!
+//! - `build_wgsl_shader`: Dynamically generates WGSL source from const generic
+//!   parameters, choosing between shared-memory (fast) or indirect access patterns.
+//!
+//! ## Performance Characteristics
+//!
+//! - Warp size is fixed at 64 (`WG_SIZE`), matching AMD RDNA or two NVIDIA warps.
+//! - Shared memory is used when input fits within 16 KiB (`MAX_SHARED_INPUT_BYTES`).
+//! - Results are returned as a Structure-of-Arrays layout for efficient downstream access.
+//! - Readback uses `MapRead` + `mpsc::channel` for async-safe buffer mapping.
+//!
+//! ## Usage
+//!
+//! ```rust no_run
+//! // Requires the "wgpu" feature gate.
+//! use krak_net_ml::binary_ml_wgpu_acceleration::WgpuSearchEngine;
+//!
+//! let engine = WgpuSearchEngine::<16, 64, 1>::new(1024);
+//! // ... use engine.run_search(...) ...
+//! ```
+
+//!
+
 use std::sync::mpsc;
 use wgpu::util::DeviceExt;
 
 use crate::binary_ml::BinarizedLayer;
 use crate::prng_helpers::splitmix64;
 
-/// 64 matches 1 AMD RDNA wavefront / 2 NVIDIA warps; test 128 or 256 on your GPU.
+/// 64 matches 1 AMD RDNA wavefront / 2 NVIDIA warps; test 128 or 256
 const WG_SIZE: u32 = 64;
 /// WebGPU guaranteed minimum `max_compute_workgroup_storage_size`.
 const MAX_SHARED_INPUT_BYTES: usize = 16_384;
@@ -22,7 +66,6 @@ struct SearchParams {
     _pad: u32,            // 32 bytes total (16-byte uniform aligned)
 }
 
-/// Returned batch: holds the original network once + flat SoA outputs for every mutation.
 pub struct RawSearchResult<
     const IN_CHUNKS: usize,
     const OUT_NEURONS: usize,
@@ -75,7 +118,7 @@ impl<const IN_CHUNKS: usize, const OUT_NEURONS: usize, const OUT_CHUNKS: usize>
     }
 }
 
-/// Persistent GPU arena + compiled pipeline — construct once and reuse across generations
+/// Persistent GPU arena + compiled pipeline construct once and reuse across generations
 /// to avoid per-iteration shader compilation and VRAM allocation overhead.
 pub struct WgpuSearchEngine<
     const IN_CHUNKS: usize,

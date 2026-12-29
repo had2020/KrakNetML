@@ -1,3 +1,61 @@
+//! Binary neural network layer utilities.
+//!
+//! This module provides binarized neural network layer implementations that use
+//! XNOR-popcount operations for efficient forward propagation and evolutionary
+//! mutation for weight evolution.
+//!
+//! ## Overview
+//!
+//! The core primitive is [`BinarizedLayer`], which stores binarized weights in
+//! a bit-packed format where each row represents a neuron's connections to input
+//! chunks (64-bit words). Forward propagation computes XNOR-popcount comparisons
+//! between input patterns and weight vectors, while mutation applies evolutionary
+//! strategies to evolve weights over time.
+//! Binarized neural network layer utilities.
+//!
+//! This module provides binarized neural network layer implementations that use
+//! XNOR-popcount operations for efficient forward propagation and evolutionary
+//! mutation for weight evolution.
+//!
+//! # Overview
+//!
+//! The core primitive is [`BinarizedLayer`], which stores binarized weights in
+//! a bit-packed format where each row represents a neuron's connections to input
+//! chunks (64-bit words).
+//!
+//! ## Forward Propagation
+//!
+//! Each neuron fires when the XNOR-popcount of its input pattern matches or exceeds
+//! its threshold. The computation is vectorized using chunked input processing with
+//! unrolled loops for performance.
+//!
+//! ## Mutation
+//!
+//! Weight mutation uses XOR with pseudo-random masks generated via the
+//! [`xorshift64`](https://en.wikipedia.org/wiki/Xorshift) PRNG, combined with
+//! configurable mutation rates. Thresholds are also subject to evolutionary
+//! mutation.
+//!
+//! # Example
+//!
+//! ```
+//! use krak_net_ml::binary_ml::BinarizedLayer;
+//! use krak_net_ml::prng_helpers::xorshift64;
+//!
+//! // Create a simple network layer: 2 input chunks (128 bits) -> 256 neurons -> 4 output chunks
+//! let mut layer: BinarizedLayer<2, 256, 4> = BinarizedLayer::new(&mut xorshift64(42));
+//!
+//! // Forward pass
+//! let inputs: [u64; 2] = [0b1010_0111, 0b0101_1000];
+//! let mut outputs: [u64; 4] = [0; 4];
+//! layer.forward(&inputs, &mut outputs);
+//!
+//! // Mutate layer with a random seed
+//! let prng = xorshift64(12345);
+//! let mutation_rate = 1;
+//! layer.mutate(prng, mutation_rate);
+//! ```
+
 use crate::prng_helpers::*;
 
 /// Binary forward layer with aligned weights and thresholds.

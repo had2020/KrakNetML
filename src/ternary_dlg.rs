@@ -1,3 +1,31 @@
+//! Module for ternary quantized spiking neural layer operations.
+//!
+//! This module provides the `binary_coordinate_descent` optimization routine
+//! for [TrinarizedSpikingLayer](crate::ternary_ml::TrinarizedSpikingLayer),
+//! implementing coordinate descent over ternary weight space.
+//!
+//! The core idea: given a layer's current loss with respect to a target output,
+//! iterate over each neuron and flip the sign of its weight when doing so reduces loss.
+//! Flips are accepted when loss improves; ties are broken probabilistically using
+//! a PRNG to avoid getting stuck in plateaus.
+//!
+//! # Design notes
+//!
+//! - Weights are stored as ternary pairs `(pos, neg)` where `(1,0)=+1`, `(0,1)=-1`,
+//!   `(0,0)=0`. Flipping swaps positive and negative components.
+//! - Loss is measured as mean squared error between predicted and expected outputs.
+//! - Each neuron is visited once per call; repeated calls allow further optimization.
+//!
+//! # Example
+//!
+//!```ignore
+//!
+//! let mut layer = TrinarizedSpikingLayer::<2, 64, 1>::new(&mut 42);
+//! let input: [u64; 2] = [0xFF, 0x00];
+//! let expected: [u64; 1] = [0x00];
+//!
+//! let loss_reduction = layer.binary_coordinate_descent(&input, &expected, 12345);
+//! [`binary_coordinate_descent`]: TrinarizedSpikingLayer::binary_coordinate_descent
 use crate::prng_helpers::splitmix64;
 use crate::ternary_ml::TrinarizedSpikingLayer;
 
