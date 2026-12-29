@@ -8,53 +8,77 @@
 cargo add krak_net_ml
 ```
 
-A zero-dependency, bitwise (binary & ternary) neural network framework in Rust. 
-
-All forward passes and evolutionary training loops execute strictly on discrete integer arithmetic `XOR`, `AND`, bit-shifts, masks, and hardware `POPCNT` (`count_ones`). Zero IEEE-754 floating-point MACs. Zero external crates beyond `std`.
+A zero-dependency, bitwise neural network framework in Rust. All forward passes and evolutionary training loops execute strictly on discrete integer arithmetic—`XOR`, `AND`, bit-shifts, masks, and hardware `POPCNT` (`count_ones`). No floating-point MACs. No external crates beyond `std`.
 
 ## Core Architecture
-* **Bitwise Execution Engine:** Replaces floating-point matrix multiplications with packed bit-vector operations (`u64`/`u128`), mapping directly to single-cycle ALU instructions and hardware population counts.
-* **L1/L2 Friendly & Branchless:** Designed for linear memory access, minimal pointer indirection, and bitmask-based operations to keep the hardware prefetcher fed and avoid branch misprediction stalls.
-* **Zero-Dependency:** Pure Rust (`std` only) for minimal compile times, tiny binaries, and trivial portability.
 
-## Supported Layers
+- **Zero external dependencies:** Pure Rust (`std` only); optional `wgpu` feature adds GPU-accelerated search.
+- **No floating-point in hot paths:** Forward propagation runs on bitwise logic and integer thresholds (`count_ones` for XNOR-popcount).
+- **Cache-line aligned (`#[repr(C, align(64))]`):** Layer structs are aligned to 64-byte boundaries for L1/L2 cache residency and linear, prefetcher-friendly memory sweeps.
+- **Compile-time const generics:** Layer dimensions (`IN_CHUNKS`, `OUT_NEURONS`, `OUT_CHUNKS`) are determined at compile time, enabling full monomorphization without heap allocation.
+- **Dual-bitplane ternary weights:** Ternary weights (`-1`, `0`, `+1`) stored as `(pos, neg)` `u64` bitmask pairs per neuron, alongside 2-bit packed trits (32 trits per `u64`).
+- **64-byte LUT:** Compile-time lookup table for 2-bit packed ternary encoding (`0..=64` mapped to 4×2-bit packed trits).
 
-### Binary
-* **STE (Straight-Through Estimator):** Bit-packed binary weights and activations using `XOR` + `POPCNT` (XNOR-Net style) dot products with discrete gradient approximation.
+## Module Map
 
-### Ternary (`-1, 0, +1`)
-* **Spiking:** Event-driven integer accumulation and threshold-based firing.
-* **Leaking:** Shift-based leaky integrate-and-fire (LIF) decay without floating-point multipliers.
-* **Attention:** Discrete bitmasking and integer similarity scoring for sequence routing.
-* **Scratchpad:** Stateful ternary memory cells for persistent context across forward passes.
+The crate is organized into binary layers, ternary layers, shared utilities, and experimental/unfinished modules:
 
-## Training & Distributed Utilities
-* **Evolutionary Loop:** Derivative-free optimization operating directly on discrete bit/trit states via bitwise mutation and crossover.
-* **Serialization:** Zero-overhead binary model saving and loading.
-* **Cluster Networking:** Built-in `std::net` helpers for serializing and streaming compact bit-packed models across computers for distributed evolutionary training.
+### Binary Layers
+
+| Module | Description |
+| :--- | :--- |
+| `binary_ml` | `BinarizedLayer`—core binary neural layer with forward pass (XNOR-popcount), evolutionary mutation, and threshold-based firing. |
+| `binary_ste_ml` | Binary Straight-Through Estimator (STE) layer with fixed-point shadow weights (`FP_SHIFT = 16`), backward propagation, evolutionary mutation, and raw-memory duplication via `ptr::copy_nonoverlapping`. |
+| `binary_dlg` | Discrete Learning Gradients for binary layers. |
+| `binary_encoding` | Thermometer encoding/decoding, signed dual-bitplane encoding, L1 distance, quantization, and fixed-point constants. |
+| `binary_merging` | Arbitrary-depth binary network merging (BitwiseStochastic, ConsensusSparse, NeuronCrossover strategies), conflict healing via Metropolis acceptance, and the `impl_binary_net_merge!` macro for zero-allocation multi-layer merge-and-heal. |
+| `binary_tessellation` | Zero-allocation mutation primitives for binary layers: `BitXorDelta` undo tokens, sparsity-preserving rewiring, single-bit flips via register-resident LUT, `BinarySweepSchedule`, and full-layer tessellation optimization. |
+| `binary_ml_wgpu` | GPU-accelerated search via WGPU (`#[cfg(feature = "wgpu")]`). `WgpuSearchEngine` provides batch mutation search with WGSL shaders and host→device data transfer. |
+| `binary_meta_learning` | *(unfinished / WIP)* Meta-learning module for binary networks. |
+
+### Ternary Layers
+
+| Module | Description |
+| :--- | :--- |
+| `ternary_ml` | Core ternary neural layers: `TrinarizedSpikingLayer`, `TrinarizedLeakySpikingLayer` (LIF decay via `leak -= leak >> 2`), `TrinarizedAttentionLayer` (bitwise Q/K/V projections and dot-chunk scoring), and `TrinarizedScratchpadLayer` (bitwise conflict cancellation with `reset()`). |
+| `ternary_encoding` | 2-bit packed ternary encoding/decoding, bitfield/tritfield operations (32 ternary neurons per `u64`), and strict thermometer decoding. |
+| `ternary_adv_ste` | Advanced mutations for ternary spiking layers: `ChunkXorDelta` undo tokens, sparsity-preserving rewiring, single-synapse mutations via LUT, `SweepSchedule`, and annealed tessellation optimization. |
+| `ternary_dlg` | Discrete Learning Gradients for ternary spiking layers. |
+| `ternary_merging` | Ternary network merging (BitwiseStochastic, ConsensusSparse, NeuronCrossover), conflict healing, and the `impl_ternary_net_merge!` macro for zero-allocation multi-layer merge-and-heal. |
+| `ternary_tessellation` | Ternary tessellation primitives including `ChunkXorDelta`, `SweepSchedule`, and annealed tessellation passes. |
+| `ternary_meta_learning` | *(unfinished / WIP)* Meta-learning module for ternary networks. |
+| `ternary_logging` | Neural network logging and analysis: `TracingLayer` (forward pass tracing with spike pattern capture), `LayerStats` (neuron/synapse sparsity), `NeuralStats` (aggregate statistics), `Heatmap`, and analysis functions (`analyze_synapse`, `count_ternary_states`). |
+
+### Shared / Utility Modules
+
+| Module | Description |
+| :--- | :--- |
+| `prng_helpers` | Fast deterministic PRNGs (`splitmix64`, `xorshift64`, `next_u64`), cycle-count timers (`get_cycle_count`), and stack pointer access. |
+| `fs_net_helpers` | Raw binary model persistence (`save_to_file`, `load_from_file`) and TCP transport (`send_over_tcp`, `recv_over_tcp`) for distributed evolutionary training. |
+| `cross_talk` | Branchless inter-layer communication operators: toroidal mixing, CA rules (Rule 30/90/110/150), lateral inhibition, ARX mixing, majority gating, strided XOR, and gated XOR. |
+| `non_diff_ml` | Non-differentiable ML utilities: `FloatShadowLayer` (floating-point shadow teacher for STE quantization), `SoftMISCVmLayer`/`HardMISCVmLayer` (microcode instruction set architecture), `MemristorLayer`, `KanervaSdmLayer`, `BloomMemoryLayer`, `ShiftRegisterDelayLayer`, `ButterflyPermuteLayer`, `Lut4Layer`, and `Eca1DLayer`. |
+
+### Experimental Modules
+
+| Module | Description |
+| :--- | :--- |
+| `mcp_harness` | *(unfinished / WIP)* MCP harness for LLM-managed network selection and mutation. |
 
 ## Examples
-Running them 
 
-Multi-threaded evolutionary training
-```bash
-cargo run --release --example xor_binary_mt
-```
-simplist single-threaded evolutionary training
-```bash
-cargo run --release --example xor_binary_st
-```
-Note single-threaded runs will take much longer, 
-this crate is best when multi-threaded and cluster computed
+Three examples demonstrate different training paradigms:
 
-```bash
-cargo run --release --example xor_binary_st
-```
+| Example | Command | Description |
+|---------|---------|-------------|
+| `xor_binary_st` | `cargo run --example xor_binary_st` | Single-threaded evolutionary XOR training on a 3-layer binary network. |
+| `xor_binary_mt` | `cargo run --example xor_binary_mt` | Multi-threaded evolutionary XOR training using isolated worker islands with atomic best-error tracking. |
+| `xor_binary_wgpu` | `cargo run --example xor_binary_wgpu --features wgpu` | GPU-accelerated evolutionary search using WGPU shaders for batch mutation evaluation. |
 
 ## Clean ABI
-Setup your network's layers.
+
+Set up your network's layers.
 ```rust
-struct NueralNet {
+struct NeuralNet {
     // in: [2 chunks 128 bits] -> out: [4 chunks 256 neurons]
     l0: BinarizedLayer<2, 256, 4>,
     // in: [4 chunks 256 bits] -> out: [2 chunks 128 neurons]
@@ -63,9 +87,10 @@ struct NueralNet {
     l2: BinarizedLayer<2, 64, 1>,
 }
 ```
-Then setup a full forward pass, and muation helper wrapper functions.
+
+Then set up a full forward pass and mutation helper wrapper functions.
 ```rust
-impl NueralNet {
+impl NeuralNet {
     fn new(mut seed: u64) -> Self {
         Self {
             l0: BinarizedLayer::new(&mut seed),
@@ -89,27 +114,16 @@ impl NueralNet {
     }
 }
 ```
-Then a loop with your own fittness, selection, mutation statedgys.
-See the examples if you want to get a cleaner idea on that.
 
-## Modules
-
-| Module | Description |
-| :--- | :--- |
-| `binary_encoding` | Thermometer encoding/decoding, signed dual-bitplane encoding, L1 distance, and quantization. |
-| `binary_ste_ml` | `BinarizedSTELayer` with fixed-point shadow weights (`FP_SHIFT`, `FP_ONE`, `CLAMP_MAX`, `CLAMP_MIN`), forward pass, STE backward approximation, mutation, and raw-memory duplication. |
-| `ternary_encoding` | 2-bit packed ternary encoding/decoding, bitfield/tritfield operations (32 ternary neurons per `u64`), and strict thermometer decoding. |
-| `ternary_ml` | Dual-bitplane spiking and attention layers: `TrinarizedSpikingLayer`, `TrinarizedLeakySpikingLayer` (LIF decay via `leak -= leak >> 2`), `TrinarizedAttentionLayer` (bitwise Q/K/V projections and dot-chunk scoring), and `TrinarizedScratchpadLayer` (bitwise conflict cancellation with `reset()`). |
-| `prng_helpers` | Fast deterministic PRNGs and low-level primitives (`splitmix64`, `xorshift64`, `get_cycle_count`, `get_stack_ptr`). |
-| `fs_net_helpers` | Raw binary model persistence (`save_to_file`, `load_from_file`) and TCP transport (`send_over_tcp`, `recv_over_tcp`) for cluster nodes. |
+Then a loop with your own fitness, selection, and mutation strategies. See the examples for a complete picture.
 
 ## Design Principles
 
 - **Zero external dependencies:** Built purely on Rust's `std`. Drop it into a workspace or heterogeneous cluster node without pulling in a dependency tree.
 - **No floating-point in hot paths:** Forward propagation runs strictly on bitwise logic and integer thresholds (`u32` for binary STE layers, `i32` for ternary layers). Fixed-point state uses `FP_SHIFT = 16`.
 - **Cache-line aligned (`#[repr(C, align(64))]`):** Layer structs are aligned to 64-byte boundaries for L1/L2 cache residency and linear, prefetcher-friendly memory sweeps.
-- **Dual-bitplane ternary representation:** Ternary weights (`-1`, `0`, `+1`) are packed into `(pos, neg)` `u64` bitmask pairs per neuron, alongside 2-bit packed trits (32 trits per `u64`).
-- **Built for evolution and local plasticity:** Every layer supports seeded bitwise `mutate()` via `xorshift64`. `BinarizedSTELayer` additionally supports fixed-point Straight-Through Estimator (STE) updates and fast cloning via `ptr::copy_nonoverlapping`.
+- **Dual-bitplane ternary representation:** Ternary weights (`-1`, `0`, `+1`) packed into `(pos, neg)` `u64` bitmask pairs per neuron, alongside 2-bit packed trits (32 trits per `u64`).
+- **Built for evolution and local plasticity:** Every layer supports seeded bitwise `mutate()` via `splitmix64`/`xorshift64`. `BinarizedSTELayer` additionally supports fixed-point Straight-Through Estimator (STE) updates and fast cloning via `ptr::copy_nonoverlapping`.
 
 ## License
 
