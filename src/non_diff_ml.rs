@@ -651,3 +651,219 @@ impl<const OUT_CHUNKS: usize> Lut4Layer<OUT_CHUNKS> {
         }
     }
 }
+
+/// Attention Memory Layer: cellular-automata-style attention with shared memory.
+///
+/// This layer implements a deterministic, non-differentiable attention mechanism inspired by
+/// cellular automata with memory cells. Each cell independently reads from a shared memory bank
+/// using bitwise similarity matching.
+///
+/// The layer is purely forward-deterministic, no mutation function. It acts on its inputs
+/// based on the instruction word, which controls:
+/// Bitmask determining which neurons participate
+/// Query source index selecting which input chunk serves as attention query
+/// Similarity mode controlling how queries match stored keys
+/// The layer above mutates the instruction word to change layer behavior without mutating
+/// this layer itself, making it a pure function of its inputs.
+#[derive(Clone, Copy)]
+#[repr(C, align(64))]
+pub struct MemoryAttentionLayer<
+    const OUT_NEURONS: usize,
+    const MEM_BANKS: usize,
+    const IN_CHUNKS: usize,
+> {
+    /// Shared memory bank storing key-value pairs.
+    /// Each row is one neuron's set of key-value pairs.
+    /// Each neuron independently reads from the shared memory bank using its own attention query.
+    pub memory_bank: [[MemoryAttentionEntry; MEM_BANKS]; OUT_NEURONS],
+    /// Instruction word controlling attention behavior.
+    /// Bits: [7:0] = mode/selection bits
+    /// Bit 0-6: neuron participation mask (bit i = 1 means neuron i participates)
+    /// Bit 8-9: query-source index (selects which input chunk to use as attention query)
+    /// Bits 10-11: similarity mode (00=XOR-popcount, 01=direct-match, 02=shifted-compare)
+    /// Bits 4-7: reserved for future modes / neuron-group selection
+    /// Bits 8-15: per-neuron group selection
+    pub instructions: u16,
+}
+
+/// Entry in the attention memory bank: a key-value pair.
+#[derive(Clone, Copy)]
+#[repr(C, align(64))]
+pub struct MemoryAttentionEntry {
+    /// Stored query key for similarity matching.
+    pub key: u64,
+    /// Stored value returned by attention read.
+    pub value: u64,
+}
+
+impl<const OUT_NEURONS: usize, const MEM_BANKS: usize, const IN_CHUNKS: usize>
+    MemoryAttentionLayer<OUT_NEURONS, MEM_BANKS, IN_CHUNKS>
+{
+    /// Creates a new attention memory layer with random key-value pairs.
+    pub fn new(seed: &mut u64) -> Self {
+        const {
+            assert!(
+                OUT_NEURONS <= 64,
+                "OUT_NEURONS must be <= 64 (one per bit of instruction word)"
+            );
+        }
+
+        let mut memory_bank = [[MemoryAttentionEntry { key: 0, value: 0 }; MEM_BANKS]; OUT_NEURONS];
+        for n in 0..OUT_NEURONS {
+            for m in 0..MEM_BANKS {
+                memory_bank[n][m] = MemoryAttentionEntry {
+                    key: splitmix64(seed),
+                    value: splitmix64(seed),
+                };
+            }
+        }
+
+        Self {
+            memory_bank,
+            instructions: 0,
+        }
+    }
+
+    #[inline(always)]
+    fn compute_similarity(query: u64, key: u64) -> u32 {
+        (query ^ key).count_ones()
+    }
+
+    /// Forward pass: each neuron reads from the shared memory bank.
+    /// The instruction word determines:
+    /// Which neurons participate (bitmask)
+    /// Which input chunk serves as the query index
+    /// Similarity mode
+    /// Each neuron independently reads from the shared memory bank:
+    /// Compute similarity between input-derived query and stored keys
+    /// Select best-matching entry
+    /// Return corresponding value
+    #[inline(always)]
+    pub fn forward(&self, input: &[u64; OUT_NEURONS], outputs: &mut [u64; OUT_NEURONS]) {
+        let participate_mask = self.instructions & 0x7F;
+        let similarity_mode = (self.instructions >> 10) & 0x03;
+
+        for neuron_idx in 0..OUT_NEURONS {
+            let participate = ((participate_mask >> neuron_idx) & 1) != 0;
+
+            if !participate {
+                outputs[neuron_idx] = input[neuron_idx];
+                continue;
+            }
+
+            let query = input[neuron_idx];
+
+            let mut best_idx = 0usize;
+            let mut best_score = u32::MAX;
+
+            for m in 0..MEM_BANKS {
+                let entry = &self.memory_bank[neuron_idx][m];
+                let score = match similarity_mode {
+                    0 => Self::compute_similarity(query, entry.key),
+                    1 => {
+                        ((query ^ entry.key).count_ones() as u32)
+                            + ((query & entry.key).count_ones() as u32)
+                    }
+                    2 => {
+                        ((query.rotate_left(1) ^ entry.key).count_ones() as u32
+                            + (query.rotate_right(1) ^ entry.key).count_ones() as u32)
+                            >> 1
+                    }
+                    _ => Self::compute_similarity(query, entry.key),
+                };
+
+                if score < best_score {
+                    best_score = score;
+                    best_idx = m;
+                }
+            }
+
+            outputs[neuron_idx] = self.memory_bank[neuron_idx][best_idx].value;
+        }
+    }
+}
+
+/*
+#[derive(Clone, Copy)]
+#[repr(C, align(64))]
+pub struct RegisterBankLayer<
+    const IN_CHUNKS: usize,
+    const OUT_NEURONS: usize,
+    const OUT_CHUNKS: usize,
+> {
+    pub banks: [[[u64; 4]; IN_CHUNKS]; OUT_NEURONS],
+}
+
+impl<const IN_CHUNKS: usize, const OUT_NEURONS: usize, const OUT_CHUNKS: usize>
+    RegisterBankLayer<IN_CHUNKS, OUT_NEURONS, OUT_CHUNKS>
+{
+    #[inline(always)]
+    pub const fn new() -> Self {
+        Self {
+            banks: [[[0_u64; 4]; IN_CHUNKS]; OUT_NEURONS],
+        }
+    }
+
+    #[inline(always)]
+    pub fn forward(&mut self, inputs: &[u64; IN_CHUNKS], outputs: &mut [u64; OUT_CHUNKS]) {
+        for out in outputs.iter_mut() {
+            *out = 0;
+        }
+
+        for neuron in 0..OUT_NEURONS {
+            let out_chunk = neuron >> 6;
+            let out_bit = neuron & 63;
+            let mut acc: u64 = 0;
+
+            for chunk in 0..IN_CHUNKS {
+                let input = inputs[chunk];
+
+                // decode mem op 0 (bits 0..=9)
+                let dist_reg0 = ((input & 0b1111).count_ones() & 0b11) as usize;
+                let arg_reg0 = (((input >> 4) & 0b1111).count_ones() & 0b11) as usize;
+                let read_flag0 = (input >> 8) & 0b1;
+                let write_flag0 = (input >> 9) & 0b1;
+
+                // decode mem op 1 (bits 10..=19)
+                let dist_reg1 = (((input >> 10) & 0b1111).count_ones() & 0b11) as usize;
+                let arg_reg1 = (((input >> 14) & 0b1111).count_ones() & 0b11) as usize;
+                let read_flag1 = (input >> 18) & 0b1;
+                let write_flag1 = (input >> 19) & 0b1;
+
+                // 44-bit immediate payload (bits 20..=63)
+                let data = input >> 20;
+
+                let bank = &mut self.banks[neuron][chunk];
+                let mut out_acc = 0;
+
+                // execute mem op 0
+                out_acc = bank[dist_reg0] * read_flag0;
+
+                // next stuff not used... WIP
+
+                let read_mask0 = read_flag0.wrapping_neg();
+                let write_mask0 = write_flag0.wrapping_neg();
+                let arg_val0 = bank[arg_reg0];
+                let dst_val0 = bank[dist_reg0];
+                let new_val0 = arg_val0 ^ data;
+
+                bank[dist_reg0] = (dst_val0 & !write_mask0) | (new_val0 & write_mask0);
+                acc ^= arg_val0 & read_mask0;
+
+                // execute mem op 1
+                let read_mask1 = read_flag1.wrapping_neg();
+                let write_mask1 = write_flag1.wrapping_neg();
+                let arg_val1 = bank[arg_reg1];
+                let dst_val1 = bank[dist_reg1];
+                let new_val1 = arg_val1 ^ data;
+
+                bank[dist_reg1] = (dst_val1 & !write_mask1) | (new_val1 & write_mask1);
+                acc ^= arg_val1 & read_mask1;
+            }
+
+            let fired = (acc.count_ones() & 0b1) as u64;
+            outputs[out_chunk] |= fired << out_bit;
+        }
+    }
+}
+*/
