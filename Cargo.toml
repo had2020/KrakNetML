@@ -12,8 +12,9 @@ categories = ["artificial-intelligence", "algorithms", "embedded"]
 exclude = ["*.bin"]
 
 [features]
-default = []
-wgpu = ["dep:wgpu", "dep:bytemuck", "dep:pollster"]
+default = ["std"]
+std = []
+wgpu = ["std", "dep:wgpu", "dep:bytemuck", "dep:pollster"]
 
 [dependencies]
 wgpu = { version = "31.0.1", optional = true }

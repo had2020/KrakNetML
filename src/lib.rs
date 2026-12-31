@@ -18,6 +18,11 @@
 //! - **Dual-bitplane ternary weights**: Ternary weights (`-1, 0, +1`) stored as `(pos, neg)` bitmasks per neuron.
 //! - **Ternary LUT (64 bytes)**: Compile-time lookup table mapping `0..=64` to 4×2-bit packed trits.
 //!
+//! # Feature Flags
+//!
+//! - `no_std` — Enables zero-dependency `no_std` mode. Disables modules requiring `std` (e.g., file I/O).
+//! - `wgpu` — Enables GPU-accelerated search via WGPU.
+//!
 //! # Module Map
 //!
 //! ## Binary Layers
@@ -69,6 +74,7 @@
 //!   cycle-count timers (`get_cycle_count`), and stack pointer access.
 //! - `fs_net_helpers` — Raw binary model persistence (`save_to_file`, `load_from_file`) and TCP
 //!   transport (`send_over_tcp`, `recv_over_tcp`) for distributed evolutionary training.
+//!   **Requires `std` feature (not `no_std`)**.
 //! - `cross_talk` — Branchless inter-layer communication operators: toroidal mixing, CA rules
 //!   (Rule 30/90/110/150), lateral inhibition, ARX mixing, majority gating, strided XOR, and
 //!   gated XOR.
@@ -87,15 +93,9 @@ pub mod binary_encoding;
 pub mod binary_merging;
 pub mod binary_meta_learning; // unfin
 pub mod binary_ml;
-
-#[cfg(feature = "wgpu")]
-pub mod binary_ml_wgpu_acceleration;
-
 pub mod binary_ste_ml;
 pub mod binary_tessellation;
 pub mod cross_talk;
-pub mod fs_net_helpers;
-pub mod mcp_harness; // unfin
 pub mod non_diff_ml;
 pub mod prng_helpers;
 pub mod ternary_adv_ste;
@@ -106,6 +106,14 @@ pub mod ternary_merging;
 pub mod ternary_meta_learning; // unfin
 pub mod ternary_ml;
 pub mod ternary_tessellation;
+
+#[cfg(feature = "wgpu")]
+pub mod binary_ml_wgpu_acceleration;
+
+#[cfg(feature = "std")]
+pub mod fs_net_helpers;
+#[cfg(feature = "std")]
+pub mod mcp_harness;
 
 // Library code is all grouped in contained in modules for
 // organizational/maintenance purposes.

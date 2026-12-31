@@ -42,14 +42,16 @@
 
 //!
 
-use std::sync::mpsc;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU8, Ordering};
+use std::time::Instant;
 use wgpu::util::DeviceExt;
 
 use crate::binary_ml::BinarizedLayer;
 use crate::prng_helpers::splitmix64;
 
-/// 64 matches 1 AMD RDNA wavefront / 2 NVIDIA warps; test 128 or 256
-const WG_SIZE: u32 = 64;
+/// Candidate workgroup sizes to benchmark during init (covers NVIDIA warps, AMD RDNA Wave32/64, Apple SIMD32).
+const CANDIDATE_WG_SIZES: [u32; 4] = [32, 64, 128, 256];
 /// WebGPU guaranteed minimum `max_compute_workgroup_storage_size`.
 const MAX_SHARED_INPUT_BYTES: usize = 16_384;
 
@@ -62,7 +64,7 @@ struct SearchParams {
     thresh_prob_mask: u32,
     base_seed_lo: u32,
     base_seed_hi: u32,
-    dispatch_stride: u32, // num_workgroups.x * WG_SIZE
+    dispatch_stride: u32, // num_workgroups.x * wg_size
     _pad: u32,            // 32 bytes total (16-byte uniform aligned)
 }
 
@@ -89,6 +91,13 @@ impl<const IN_CHUNKS: usize, const OUT_NEURONS: usize, const OUT_CHUNKS: usize>
         let lo = self.outputs_soa[base_w * self.num_nets + net_idx] as u64;
         let hi = self.outputs_soa[(base_w + 1) * self.num_nets + net_idx] as u64;
         lo | (hi << 32)
+    }
+
+    /// Contiguous slice of all `num_nets` outputs for a single 32-bit output word (L1-prefetcher friendly).
+    #[inline(always)]
+    pub fn output_word_slice(&self, out_word: usize) -> &[u32] {
+        let start = out_word * self.num_nets;
+        &self.outputs_soa[start..start + self.num_nets]
     }
 
     #[inline(always)]
@@ -118,8 +127,8 @@ impl<const IN_CHUNKS: usize, const OUT_NEURONS: usize, const OUT_CHUNKS: usize>
     }
 }
 
-/// Persistent GPU arena + compiled pipeline construct once and reuse across generations
-/// to avoid per-iteration shader compilation and VRAM allocation overhead.
+/// Persistent GPU arena + auto-tuned compiled pipeline.
+/// Construct once and reuse across generations to avoid per-iteration shader compilation and VRAM allocation.
 pub struct WgpuSearchEngine<
     const IN_CHUNKS: usize,
     const OUT_NEURONS: usize,
@@ -135,14 +144,33 @@ pub struct WgpuSearchEngine<
     base_thresh_buf: wgpu::Buffer,
     outputs_buf: wgpu::Buffer,
     readback_buf: wgpu::Buffer,
+    map_status: Arc<AtomicU8>,
     max_nets: usize,
     max_groups_x: u32,
+    wg_size: u32,
 }
 
 impl<const IN_CHUNKS: usize, const OUT_NEURONS: usize, const OUT_CHUNKS: usize>
     WgpuSearchEngine<IN_CHUNKS, OUT_NEURONS, OUT_CHUNKS>
 {
+    /// Initializes the engine and benchmarks candidate workgroup sizes to select the fastest wave size.
     pub fn new(requested_max_nets: usize) -> Self {
+        Self::assert_const_invariants();
+        pollster::block_on(Self::init_async(requested_max_nets, None))
+    }
+
+    /// Initializes the engine with an explicit workgroup size (skips auto-tuning).
+    pub fn new_with_wg_size(requested_max_nets: usize, wg_size: u32) -> Self {
+        Self::assert_const_invariants();
+        assert!(
+            wg_size > 0 && wg_size.is_power_of_two(),
+            "wg_size must be a non-zero power of two"
+        );
+        pollster::block_on(Self::init_async(requested_max_nets, Some(wg_size)))
+    }
+
+    #[inline(always)]
+    fn assert_const_invariants() {
         const {
             assert!(
                 cfg!(target_endian = "little"),
@@ -157,8 +185,6 @@ impl<const IN_CHUNKS: usize, const OUT_NEURONS: usize, const OUT_CHUNKS: usize>
                 "zero-sized layer unsupported"
             );
         }
-
-        pollster::block_on(Self::init_async(requested_max_nets))
     }
 
     #[inline(always)]
@@ -166,7 +192,12 @@ impl<const IN_CHUNKS: usize, const OUT_NEURONS: usize, const OUT_CHUNKS: usize>
         self.max_nets
     }
 
-    async fn init_async(requested_max_nets: usize) -> Self {
+    #[inline(always)]
+    pub fn wg_size(&self) -> u32 {
+        self.wg_size
+    }
+
+    async fn init_async(requested_max_nets: usize, forced_wg_size: Option<u32>) -> Self {
         // wgpu 31: Instance::new takes InstanceDescriptor by value.
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
         let adapter = instance
@@ -220,7 +251,7 @@ impl<const IN_CHUNKS: usize, const OUT_NEURONS: usize, const OUT_CHUNKS: usize>
                 thresh_prob_mask: 3,
                 base_seed_lo: 0,
                 base_seed_hi: 0,
-                dispatch_stride: WG_SIZE,
+                dispatch_stride: 64,
                 _pad: 0,
             }),
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
@@ -259,12 +290,6 @@ impl<const IN_CHUNKS: usize, const OUT_NEURONS: usize, const OUT_CHUNKS: usize>
             size: max_out_bytes,
             usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
-        });
-
-        let wgsl = build_wgsl_shader(IN_CHUNKS, OUT_NEURONS, OUT_CHUNKS);
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("bnn_fused_mutate_forward"),
-            source: wgpu::ShaderSource::Wgsl(wgsl.into()),
         });
 
         let bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -321,14 +346,41 @@ impl<const IN_CHUNKS: usize, const OUT_NEURONS: usize, const OUT_CHUNKS: usize>
             immediate_size: 0,
         });
 
-        let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-            label: Some("krak_compute_pipeline"),
-            layout: Some(&pipeline_layout),
-            module: &shader,
-            entry_point: Some("main"),
-            compilation_options: Default::default(),
-            cache: None,
-        });
+        let max_groups_x = adapter_limits.max_compute_workgroups_per_dimension;
+        let max_wg_x = adapter_limits
+            .max_compute_workgroup_size_x
+            .min(adapter_limits.max_compute_invocations_per_workgroup);
+
+        let (wg_size, pipeline) = match forced_wg_size {
+            Some(wg) => {
+                assert!(
+                    wg <= max_wg_x,
+                    "requested wg_size {wg} exceeds adapter limit {max_wg_x}"
+                );
+                let p = compile_pipeline(
+                    &device,
+                    &pipeline_layout,
+                    IN_CHUNKS,
+                    OUT_NEURONS,
+                    OUT_CHUNKS,
+                    wg,
+                );
+                (wg, p)
+            }
+            None => autotune_wg_size(
+                &device,
+                &queue,
+                &pipeline_layout,
+                &bind_group,
+                &params_buf,
+                IN_CHUNKS,
+                OUT_NEURONS,
+                OUT_CHUNKS,
+                max_nets,
+                max_groups_x,
+                max_wg_x,
+            ),
+        };
 
         Self {
             device,
@@ -341,9 +393,26 @@ impl<const IN_CHUNKS: usize, const OUT_NEURONS: usize, const OUT_CHUNKS: usize>
             base_thresh_buf,
             outputs_buf,
             readback_buf,
+            map_status: Arc::new(AtomicU8::new(0)),
             max_nets,
-            max_groups_x: adapter_limits.max_compute_workgroups_per_dimension,
+            max_groups_x,
+            wg_size,
         }
+    }
+
+    /// Uploads `base` weights and thresholds to VRAM.
+    /// Call once per generation when `base` changes to avoid redundant PCIe transfers.
+    pub fn upload_base(&self, base: &BinarizedLayer<IN_CHUNKS, OUT_NEURONS, OUT_CHUNKS>) {
+        self.queue.write_buffer(
+            &self.base_weights_buf,
+            0,
+            bytemuck::cast_slice(base.weights.as_flattened()),
+        );
+        self.queue.write_buffer(
+            &self.base_thresh_buf,
+            0,
+            bytemuck::cast_slice(&base.thresholds),
+        );
     }
 
     /// Uploads `base` and `inputs`, runs `num_nets` fused mutation+forward passes on GPU,
@@ -375,10 +444,23 @@ impl<const IN_CHUNKS: usize, const OUT_NEURONS: usize, const OUT_CHUNKS: usize>
         }
     }
 
-    /// Zero-allocation variant: writes SoA outputs directly into a caller-owned arena slice.
+    /// Zero-allocation variant: uploads `base` + `inputs` and writes SoA outputs into `out_soa`.
     pub fn run_search_into(
         &self,
         base: &BinarizedLayer<IN_CHUNKS, OUT_NEURONS, OUT_CHUNKS>,
+        inputs: &[u64; IN_CHUNKS],
+        base_seed: u64,
+        mutation_rate: u64,
+        num_nets: usize,
+        out_soa: &mut [u32],
+    ) {
+        self.upload_base(base);
+        self.run_search_cached_base(inputs, base_seed, mutation_rate, num_nets, out_soa);
+    }
+
+    /// Zero-allocation variant assuming `upload_base` was already called for the current generation.
+    pub fn run_search_cached_base(
+        &self,
         inputs: &[u64; IN_CHUNKS],
         base_seed: u64,
         mutation_rate: u64,
@@ -401,13 +483,7 @@ impl<const IN_CHUNKS: usize, const OUT_NEURONS: usize, const OUT_CHUNKS: usize>
             (1u32 << and_passes) - 1
         };
 
-        let total_groups = (num_nets as u32).div_ceil(WG_SIZE);
-        let gx = total_groups.min(self.max_groups_x);
-        let gy = total_groups.div_ceil(gx);
-        assert!(
-            gy <= self.max_groups_x,
-            "dispatch exceeds 2D workgroup limit"
-        );
+        let (gx, gy) = dispatch_dims(num_nets as u32, self.wg_size, self.max_groups_x);
 
         let params = SearchParams {
             num_nets: num_nets as u32,
@@ -416,26 +492,14 @@ impl<const IN_CHUNKS: usize, const OUT_NEURONS: usize, const OUT_CHUNKS: usize>
             thresh_prob_mask,
             base_seed_lo: base_seed as u32,
             base_seed_hi: (base_seed >> 32) as u32,
-            dispatch_stride: gx * WG_SIZE,
+            dispatch_stride: gx * self.wg_size,
             _pad: 0,
         };
 
-        // Note: on native backends `write_buffer` allocates short-lived staging memory per call.
-        // If calling with huge `base` every tick, replace with a persistent StagingBelt / MAP_WRITE buffer.
         self.queue
             .write_buffer(&self.params_buf, 0, bytemuck::bytes_of(&params));
         self.queue
             .write_buffer(&self.inputs_buf, 0, bytemuck::cast_slice(inputs));
-        self.queue.write_buffer(
-            &self.base_weights_buf,
-            0,
-            bytemuck::cast_slice(base.weights.as_flattened()),
-        );
-        self.queue.write_buffer(
-            &self.base_thresh_buf,
-            0,
-            bytemuck::cast_slice(&base.thresholds),
-        );
 
         let copy_bytes = (needed_u32 * 4) as u64;
         let mut encoder = self
@@ -457,17 +521,23 @@ impl<const IN_CHUNKS: usize, const OUT_NEURONS: usize, const OUT_CHUNKS: usize>
         encoder.copy_buffer_to_buffer(&self.outputs_buf, 0, &self.readback_buf, 0, copy_bytes);
         self.queue.submit(Some(encoder.finish()));
 
+        // Zero-allocation readback synchronization.
+        self.map_status.store(0, Ordering::Relaxed);
+        let status = Arc::clone(&self.map_status);
         let slice = self.readback_buf.slice(..copy_bytes);
-        let (tx, rx) = mpsc::channel();
         slice.map_async(wgpu::MapMode::Read, move |res| {
-            let _ = tx.send(res);
+            status.store(if res.is_ok() { 1 } else { 2 }, Ordering::Release);
         });
+
         self.device
             .poll(wgpu::PollType::wait_indefinitely())
             .expect("device poll failed");
-        rx.recv()
-            .expect("map channel closed")
-            .expect("buffer map failed");
+
+        assert_eq!(
+            self.map_status.load(Ordering::Acquire),
+            1,
+            "buffer map failed"
+        );
 
         {
             // wgpu 31: get_mapped_range returns Result<BufferView, ...>.
@@ -476,6 +546,128 @@ impl<const IN_CHUNKS: usize, const OUT_NEURONS: usize, const OUT_CHUNKS: usize>
         }
         self.readback_buf.unmap();
     }
+}
+
+#[inline(always)]
+fn dispatch_dims(num_nets: u32, wg_size: u32, max_groups_x: u32) -> (u32, u32) {
+    let total_groups = num_nets.div_ceil(wg_size);
+    let gx = total_groups.min(max_groups_x);
+    let gy = total_groups.div_ceil(gx);
+    assert!(gy <= max_groups_x, "dispatch exceeds 2D workgroup limit");
+    (gx, gy)
+}
+
+fn compile_pipeline(
+    device: &wgpu::Device,
+    pipeline_layout: &wgpu::PipelineLayout,
+    in_chunks: usize,
+    out_neurons: usize,
+    out_chunks: usize,
+    wg_size: u32,
+) -> wgpu::ComputePipeline {
+    let wgsl = build_wgsl_shader(in_chunks, out_neurons, out_chunks, wg_size);
+    let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some("bnn_fused_mutate_forward"),
+        source: wgpu::ShaderSource::Wgsl(wgsl.into()),
+    });
+
+    device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+        label: Some("krak_compute_pipeline"),
+        layout: Some(pipeline_layout),
+        module: &shader,
+        entry_point: Some("main"),
+        compilation_options: Default::default(),
+        cache: None,
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
+fn autotune_wg_size(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    pipeline_layout: &wgpu::PipelineLayout,
+    bind_group: &wgpu::BindGroup,
+    params_buf: &wgpu::Buffer,
+    in_chunks: usize,
+    out_neurons: usize,
+    out_chunks: usize,
+    max_nets: usize,
+    max_groups_x: u32,
+    max_wg_x: u32,
+) -> (u32, wgpu::ComputePipeline) {
+    // Use enough nets to saturate all CUs/SMs without stalling init.
+    let bench_nets = max_nets.min(65_536) as u32;
+    let mut best: Option<(u32, wgpu::ComputePipeline, std::time::Duration)> = None;
+
+    for wg_size in CANDIDATE_WG_SIZES {
+        if wg_size > max_wg_x {
+            continue;
+        }
+
+        let pipeline = compile_pipeline(
+            device,
+            pipeline_layout,
+            in_chunks,
+            out_neurons,
+            out_chunks,
+            wg_size,
+        );
+        let (gx, gy) = dispatch_dims(bench_nets, wg_size, max_groups_x);
+        let params = SearchParams {
+            num_nets: bench_nets,
+            and_passes: 4,
+            do_mutate: 1,
+            thresh_prob_mask: 15,
+            base_seed_lo: 0x1234_5678,
+            base_seed_hi: 0x9abc_def0,
+            dispatch_stride: gx * wg_size,
+            _pad: 0,
+        };
+        queue.write_buffer(params_buf, 0, bytemuck::bytes_of(&params));
+
+        // 1 warmup dispatch to wake clocks / populate instruction caches.
+        dispatch_bench_pass(device, queue, &pipeline, bind_group, gx, gy);
+
+        // 3 timed dispatches (pure GPU compute, no PCIe readback).
+        let start = Instant::now();
+        for _ in 0..3 {
+            dispatch_bench_pass(device, queue, &pipeline, bind_group, gx, gy);
+        }
+        let elapsed = start.elapsed();
+
+        if best.as_ref().is_none_or(|(_, _, best_t)| elapsed < *best_t) {
+            best = Some((wg_size, pipeline, elapsed));
+        }
+    }
+
+    let (best_wg, best_pipeline, _) = best.expect("no valid candidate workgroup size for adapter");
+    (best_wg, best_pipeline)
+}
+
+fn dispatch_bench_pass(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    pipeline: &wgpu::ComputePipeline,
+    bind_group: &wgpu::BindGroup,
+    gx: u32,
+    gy: u32,
+) {
+    let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+        label: Some("krak_autotune_encoder"),
+    });
+    {
+        let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+            label: Some("krak_autotune_pass"),
+            timestamp_writes: None,
+        });
+        pass.set_pipeline(pipeline);
+        pass.set_bind_group(0, bind_group, &[]);
+        pass.dispatch_workgroups(gx, gy, 1);
+    }
+    queue.submit(Some(encoder.finish()));
+    device
+        .poll(wgpu::PollType::wait_indefinitely())
+        .expect("device poll failed during autotune");
 }
 
 fn storage_entry(binding: u32, read_only: bool) -> wgpu::BindGroupLayoutEntry {
@@ -491,35 +683,39 @@ fn storage_entry(binding: u32, read_only: bool) -> wgpu::BindGroupLayoutEntry {
     }
 }
 
-fn build_wgsl_shader(in_chunks: usize, out_neurons: usize, out_chunks: usize) -> String {
-    let in_words = in_chunks * 2;
+fn build_wgsl_shader(
+    in_chunks: usize,
+    out_neurons: usize,
+    out_chunks: usize,
+    wg_size: u32,
+) -> String {
     let out_words = out_chunks * 2;
     let max_thresh = in_chunks * 64;
-    let use_shared = in_words * 4 <= MAX_SHARED_INPUT_BYTES;
+    let use_shared = in_chunks * 8 <= MAX_SHARED_INPUT_BYTES;
 
     let (input_decl, input_load_stmt, input_fn) = if use_shared {
         (
-            format!("var<workgroup> s_inputs: array<u32, {in_words}u>;"),
+            format!("var<workgroup> s_inputs: array<vec2<u32>, {in_chunks}u>;"),
             format!(
-                "for (var i: u32 = local_idx; i < {in_words}u; i += {WG_SIZE}u) {{ s_inputs[i] = inputs[i]; }}\n    workgroupBarrier();"
+                "for (var i: u32 = local_idx; i < {in_chunks}u; i += {wg_size}u) {{ s_inputs[i] = inputs[i]; }}\n    workgroupBarrier();"
             ),
-            "fn load_input(idx: u32) -> u32 { return s_inputs[idx]; }",
+            "fn load_input(c: u32) -> vec2<u32> { return s_inputs[c]; }",
         )
     } else {
         (
             String::new(),
             String::new(),
-            "fn load_input(idx: u32) -> u32 { return inputs[idx]; }",
+            "fn load_input(c: u32) -> vec2<u32> { return inputs[c]; }",
         )
     };
 
     format!(
         r#"
 const IN_CHUNKS: u32 = {in_chunks}u;
-const IN_WORDS: u32 = {in_words}u;
 const OUT_NEURONS: u32 = {out_neurons}u;
 const OUT_WORDS: u32 = {out_words}u;
-const MAX_THRESH: i32 = {max_thresh}i;
+const MAX_THRESH_U32: u32 = {max_thresh}u;
+const MAX_THRESH_I32: i32 = {max_thresh}i;
 
 struct SearchParams {{
     num_nets: u32,
@@ -533,8 +729,8 @@ struct SearchParams {{
 }};
 
 @group(0) @binding(0) var<uniform> params: SearchParams;
-@group(0) @binding(1) var<storage, read> inputs: array<u32>;
-@group(0) @binding(2) var<storage, read> base_weights: array<u32>;
+@group(0) @binding(1) var<storage, read> inputs: array<vec2<u32>>;
+@group(0) @binding(2) var<storage, read> base_weights: array<vec2<u32>>;
 @group(0) @binding(3) var<storage, read> base_thresholds: array<u32>;
 @group(0) @binding(4) var<storage, read_write> outputs_soa: array<u32>;
 
@@ -598,7 +794,12 @@ fn xorshift64(x_in: vec2<u32>) -> vec2<u32> {{
     return x;
 }}
 
-@compute @workgroup_size({WG_SIZE})
+fn xor_popcnt64(a: vec2<u32>, b: vec2<u32>) -> u32 {{
+    let d = a ^ b;
+    return countOneBits(d.x) + countOneBits(d.y);
+}}
+
+@compute @workgroup_size({wg_size})
 fn main(
     @builtin(global_invocation_id) gid: vec3<u32>,
     @builtin(local_invocation_index) local_idx: u32,
@@ -616,7 +817,8 @@ fn main(
     var s3 = vec2<u32>(1u, 0u);
 
     // Warp-uniform gate: zero divergence across all lanes.
-    if (params.do_mutate != 0u) {{
+    let mutating = params.do_mutate != 0u;
+    if (mutating) {{
         var deriv = add64(
             vec2<u32>(params.base_seed_lo, params.base_seed_hi),
             vec2<u32>(net_id, 0u),
@@ -639,7 +841,7 @@ fn main(
 
         for (var bit: u32 = 0u; bit < 32u; bit += 1u) {{
             let n = base_n + bit;
-            let row_off = n * IN_WORDS;
+            let row_off = n * IN_CHUNKS;
 
             var acc0: u32 = 0u;
             var acc1: u32 = 0u;
@@ -647,18 +849,19 @@ fn main(
             var acc3: u32 = 0u;
 
             var c: u32 = 0u;
-            while (c + 4u <= IN_CHUNKS) {{
-                var m0 = vec2<u32>(0u, 0u);
-                var m1 = vec2<u32>(0u, 0u);
-                var m2 = vec2<u32>(0u, 0u);
-                var m3 = vec2<u32>(0u, 0u);
 
-                if (params.do_mutate != 0u) {{
-                    m0 = vec2<u32>(0xffffffffu, 0xffffffffu);
-                    m1 = vec2<u32>(0xffffffffu, 0xffffffffu);
-                    m2 = vec2<u32>(0xffffffffu, 0xffffffffu);
-                    m3 = vec2<u32>(0xffffffffu, 0xffffffffu);
-                    for (var p: u32 = 0u; p < params.and_passes; p += 1u) {{
+            if (mutating) {{
+                while (c + 4u <= IN_CHUNKS) {{
+                    s0 = xorshift64(s0);
+                    s1 = xorshift64(s1);
+                    s2 = xorshift64(s2);
+                    s3 = xorshift64(s3);
+                    var m0 = s0;
+                    var m1 = s1;
+                    var m2 = s2;
+                    var m3 = s3;
+
+                    for (var p: u32 = 1u; p < params.and_passes; p += 1u) {{
                         s0 = xorshift64(s0);
                         s1 = xorshift64(s1);
                         s2 = xorshift64(s2);
@@ -668,55 +871,55 @@ fn main(
                         m2 = m2 & s2;
                         m3 = m3 & s3;
                     }}
+
+                    let idx = row_off + c;
+                    acc0 += xor_popcnt64(load_input(c),      base_weights[idx]      ^ m0);
+                    acc1 += xor_popcnt64(load_input(c + 1u), base_weights[idx + 1u] ^ m1);
+                    acc2 += xor_popcnt64(load_input(c + 2u), base_weights[idx + 2u] ^ m2);
+                    acc3 += xor_popcnt64(load_input(c + 3u), base_weights[idx + 3u] ^ m3);
+                    c += 4u;
                 }}
 
-                let idx = row_off + c * 2u;
-                let w0 = vec2<u32>(base_weights[idx],      base_weights[idx + 1u]) ^ m0;
-                let w1 = vec2<u32>(base_weights[idx + 2u], base_weights[idx + 3u]) ^ m1;
-                let w2 = vec2<u32>(base_weights[idx + 4u], base_weights[idx + 5u]) ^ m2;
-                let w3 = vec2<u32>(base_weights[idx + 6u], base_weights[idx + 7u]) ^ m3;
-
-                let in_idx = c * 2u;
-                let i0 = vec2<u32>(load_input(in_idx),      load_input(in_idx + 1u));
-                let i1 = vec2<u32>(load_input(in_idx + 2u), load_input(in_idx + 3u));
-                let i2 = vec2<u32>(load_input(in_idx + 4u), load_input(in_idx + 5u));
-                let i3 = vec2<u32>(load_input(in_idx + 6u), load_input(in_idx + 7u));
-
-                acc0 += countOneBits(~(i0.x ^ w0.x)) + countOneBits(~(i0.y ^ w0.y));
-                acc1 += countOneBits(~(i1.x ^ w1.x)) + countOneBits(~(i1.y ^ w1.y));
-                acc2 += countOneBits(~(i2.x ^ w2.x)) + countOneBits(~(i2.y ^ w2.y));
-                acc3 += countOneBits(~(i3.x ^ w3.x)) + countOneBits(~(i3.y ^ w3.y));
-                c += 4u;
-            }}
-
-            while (c < IN_CHUNKS) {{
-                var m0 = vec2<u32>(0u, 0u);
-                if (params.do_mutate != 0u) {{
-                    m0 = vec2<u32>(0xffffffffu, 0xffffffffu);
-                    for (var p: u32 = 0u; p < params.and_passes; p += 1u) {{
+                while (c < IN_CHUNKS) {{
+                    s0 = xorshift64(s0);
+                    var m0 = s0;
+                    for (var p: u32 = 1u; p < params.and_passes; p += 1u) {{
                         s0 = xorshift64(s0);
                         m0 = m0 & s0;
                     }}
+                    acc0 += xor_popcnt64(load_input(c), base_weights[row_off + c] ^ m0);
+                    c += 1u;
                 }}
-                let idx = row_off + c * 2u;
-                let w0 = vec2<u32>(base_weights[idx], base_weights[idx + 1u]) ^ m0;
-                let in_idx = c * 2u;
-                let i0 = vec2<u32>(load_input(in_idx), load_input(in_idx + 1u));
-                acc0 += countOneBits(~(i0.x ^ w0.x)) + countOneBits(~(i0.y ^ w0.y));
-                c += 1u;
+            }} else {{
+                while (c + 4u <= IN_CHUNKS) {{
+                    let idx = row_off + c;
+                    acc0 += xor_popcnt64(load_input(c),      base_weights[idx]);
+                    acc1 += xor_popcnt64(load_input(c + 1u), base_weights[idx + 1u]);
+                    acc2 += xor_popcnt64(load_input(c + 2u), base_weights[idx + 2u]);
+                    acc3 += xor_popcnt64(load_input(c + 3u), base_weights[idx + 3u]);
+                    c += 4u;
+                }}
+
+                while (c < IN_CHUNKS) {{
+                    acc0 += xor_popcnt64(load_input(c), base_weights[row_off + c]);
+                    c += 1u;
+                }}
             }}
 
             var new_t: u32 = base_thresholds[n];
-            if (params.do_mutate != 0u) {{
+            if (mutating) {{
                 s0 = xorshift64(s0);
-                let do_t = select(0i, 1i, (s0.x & params.thresh_prob_mask) == 0u);
-                let dir = i32((s0.y >> 31u) << 1u) - 1i;
-                let delta = dir * do_t;
-                new_t = u32(clamp(i32(new_t) + delta, 0i, MAX_THRESH));
+                let delta = select(
+                    0i,
+                    select(-1i, 1i, (s0.y >> 31u) != 0u),
+                    (s0.x & params.thresh_prob_mask) == 0u,
+                );
+                new_t = u32(clamp(i32(new_t) + delta, 0i, MAX_THRESH_I32));
             }}
 
-            let popcnt = (acc0 + acc1) + (acc2 + acc3);
-            packed |= select(0u, 1u, popcnt >= new_t) << bit;
+            let xor_popcnt = (acc0 + acc1) + (acc2 + acc3);
+            let xnor_popcnt = MAX_THRESH_U32 - xor_popcnt;
+            packed |= select(0u, 1u, xnor_popcnt >= new_t) << bit;
         }}
 
         // Coalesced 128-byte-aligned SoA store across warp lanes.
