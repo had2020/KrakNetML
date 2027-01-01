@@ -88,12 +88,14 @@
 //! - `mcp_harness` — *Unfinished/WIP* MCP harness for LLM-managed network selection and mutation.
 //!
 
+#[cfg(not(feature = "std"))]
+use core::prelude::rust_2024::*;
+
 pub mod binary_dlg;
 pub mod binary_encoding;
 pub mod binary_merging;
 pub mod binary_meta_learning; // unfin
 pub mod binary_ml;
-pub mod binary_ste_ml;
 pub mod binary_tessellation;
 pub mod cross_talk;
 pub mod non_diff_ml;
@@ -110,6 +112,8 @@ pub mod ternary_tessellation;
 #[cfg(feature = "wgpu")]
 pub mod binary_ml_wgpu_acceleration;
 
+#[cfg(feature = "std")]
+pub mod binary_ste_ml;
 #[cfg(feature = "std")]
 pub mod fs_net_helpers;
 #[cfg(feature = "std")]
