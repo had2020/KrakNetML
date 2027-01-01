@@ -132,11 +132,33 @@ Licensed under BSD 3-Clause License
 
 ## Auditing for no-std
 
+Installing target
 ``` bash
-cargo +esp check --no-default-features --target xtensa-esp32s3-none-elf -Zbuild-std=core
+rustup target add thumbv7em-none-eabihf
+cargo check --no-default-features --target thumbv7em-none-eabihf
 ```
 
-and 
-``` bash
-cargo +esp build --example no_std_smoke --no-default-features --target xtensa-esp32s3-none-elf -Zbuild-std=core
+Quick compiler check  
+```bash
+cargo rustc --example no_std_checker --no-default-features --target thumbv7em-none-eabihf -- --emit=obj
+```
+
+Compiling to test in Qemu
+```bash
+cargo rustc \
+  --example no_std_checker \
+  --no-default-features \
+  --features no-std-qemu \
+  --target thumbv7em-none-eabihf \
+  -- -Clink-arg=-L. -Clink-arg=-Tlink.x
+```
+
+Run example in Qemu
+```bash
+qemu-system-arm \
+  -cpu cortex-m4 \
+  -machine mps2-an386 \
+  -nographic \
+  -semihosting-config enable=on,target=native \
+  -kernel target/thumbv7em-none-eabihf/debug/examples/no_std_checker
 ```

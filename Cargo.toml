@@ -14,12 +14,14 @@ exclude = ["*.bin"]
 [features]
 default = ["std"]
 std = []
+no-std-qemu = ["dep:cortex-m-rt"] # FOR EXAMPLES ONLY
 wgpu = ["std", "dep:wgpu", "dep:bytemuck", "dep:pollster"]
 
 [dependencies]
 wgpu = { version = "31.0.1", optional = true }
 bytemuck = { version = "1.25.2", features = ["derive"], optional = true }
 pollster = { version = "1.0.3", optional = true }
+cortex-m-rt = { version = "0.7", optional = true } # FOR EXAMPLES ONLY
 
 [[example]]
 name = "xor_binary_wgpu"
@@ -28,7 +30,7 @@ required-features = ["wgpu"]
 
 [[example]]
 name = "no_std_checker"
-required-features = []
+required-features = ["no-std-qemu"]
 
 [profile.release]
 opt-level = 3
