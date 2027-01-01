@@ -88,8 +88,7 @@
 //! - `mcp_harness` — *Unfinished/WIP* MCP harness for LLM-managed network selection and mutation.
 //!
 
-#[cfg(not(feature = "std"))]
-use core::prelude::rust_2024::*;
+#![cfg_attr(not(feature = "std"), no_std)]
 
 pub mod binary_dlg;
 pub mod binary_encoding;
@@ -103,7 +102,6 @@ pub mod prng_helpers;
 pub mod ternary_adv_ste;
 pub mod ternary_dlg; // d.l.g. discrete learning gradients
 pub mod ternary_encoding;
-pub mod ternary_logging;
 pub mod ternary_merging;
 pub mod ternary_meta_learning; // unfin
 pub mod ternary_ml;
@@ -118,6 +116,8 @@ pub mod binary_ste_ml;
 pub mod fs_net_helpers;
 #[cfg(feature = "std")]
 pub mod mcp_harness;
+#[cfg(feature = "std")]
+pub mod ternary_logging;
 
 // Library code is all grouped in contained in modules for
 // organizational/maintenance purposes.

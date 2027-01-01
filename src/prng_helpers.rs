@@ -62,6 +62,7 @@ pub fn xorshift64(state: u64) -> u64 {
 /// | aarch64     | Cycle counter   |
 /// | riscv64     | Cycle counter   |
 /// | Other       | System time     |
+#[cfg(feature = "std")]
 pub fn get_cycle_count() -> u64 {
     let cycles: u64;
     unsafe {

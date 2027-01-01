@@ -1,14 +1,5 @@
-/*
-MISC VM Layer** — Branchless 8-opcode virtual machine (`NOP`, `XOR`, `AND`, `OR`, `SHL`, `SHR`, `NOT`, `ADD_WRAP`) over a `[u64; 4]` register bank, driven by 8-bit sliced activations.
-MEMSISTOR Layer
-SharedMISC Opcode Layer One set of mutating instructions shared across the whole layer
-1D Elementary Cellular Automata (ECA) Layer** — Bit-parallel circular ring update on `u64` / `[u64; 8]` using an evolvable `u8` rule byte for nonlinear neighborhood mixing.
-Kanerva SDM / Hamming Lookup Layer** — Cache-aligned `[u64; 4]` key-value pairs with Hamming distance threshold matching for direct read/write memorization.
-Bloom Filter / Bitset Memory Layer** — Fixed-size bit array (e.g., 512 bytes) with hash-masked read/write modes for tracking seen states/patterns.
-Shift-Register Delay Line Layer** — `[u64; N]` ring buffer with an evolvable bitmask selecting past time steps to XOR into the current activation.
-Butterfly / Benes Permutation Layer** — Delta-swap bit routing across `u64` or `[u64; 8]` for $O(\log N)$ signal mixing without dense weights.
-LUT4 Gate Layer** — 4-bit nibble inputs indexed into evolvable `u16` Boolean truth tables (1-to-1 mappable to FPGA LUT4s).
-*/
+#[cfg(not(feature = "std"))]
+use core::prelude::rust_2024::*;
 
 #[derive(Clone, Copy)]
 #[repr(C, align(64))]

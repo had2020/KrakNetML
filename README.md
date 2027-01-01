@@ -128,3 +128,15 @@ Then a loop with your own fitness, selection, and mutation strategies. See the e
 ## License
 
 Licensed under BSD 3-Clause License
+
+
+## Auditing for no-std
+
+``` bash
+cargo +esp check --no-default-features --target xtensa-esp32s3-none-elf -Zbuild-std=core
+```
+
+and 
+``` bash
+cargo +esp build --example no_std_smoke --no-default-features --target xtensa-esp32s3-none-elf -Zbuild-std=core
+```

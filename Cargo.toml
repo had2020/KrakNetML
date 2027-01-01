@@ -26,6 +26,10 @@ name = "xor_binary_wgpu"
 path = "examples/xor_binary_wgpu.rs"
 required-features = ["wgpu"]
 
+[[example]]
+name = "no_std_checker"
+required-features = []
+
 [profile.release]
 opt-level = 3
 lto = "fat"

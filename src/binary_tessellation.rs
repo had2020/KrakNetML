@@ -84,6 +84,9 @@
 //!   empty slot within the same chunk using `trailing_zeros` (`tzcnt`),
 //!   keeping neuron fan-in density constant.
 
+#[cfg(not(feature = "std"))]
+use core::prelude::rust_2024::*;
+
 use crate::binary_ml::BinarizedLayer;
 use crate::prng_helpers::splitmix64;
 
