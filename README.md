@@ -130,7 +130,7 @@ Then a loop with your own fitness, selection, and mutation strategies. See the e
 Licensed under BSD 3-Clause License
 
 
-## Auditing for no-std
+## Auditing done for no-std
 
 Installing target
 ``` bash

@@ -24,7 +24,7 @@
 //!
 //! | Category | Functions | Computational Role | Dependency Profile |
 //! | :--- | :--- | :--- | :--- |
-//! | **Linear Local** | [`residua_xor`], [`ca_rule90`], [`ca_rule150`] | GF(2) residual & fractal diffusion | High ILP, auto-vectorizable |
+//! | **Linear Local** | [`residual_xor`], [`ca_rule90`], [`ca_rule150`] | GF(2) residual & fractal diffusion | High ILP, auto-vectorizable |
 //! | **Non-Linear Local** | [`ca_rule30`], [`ca_rule110`], [`lateral_inhibition`] | Chaos, gliders, winner-take-all suppression | High ILP, breaks GF(2) linearity |
 //! | **Global Serial** | [`prefix_xor`], [`carry_chain_ripple`] | Cumulative parity & arithmetic avalanche | Serial word-to-word carry chain |
 //! | **Non-Linear Avalanche** | [`arx_mix`] | Full 64-bit word mixing via Add-Rotate-XOR | High ILP |
@@ -46,7 +46,7 @@
 //! > when `BUF_LEN1` exceeds L1 cache size. Prefer small odd strides (`3`, `5`, `7`)
 //! > or keep buffers L1-resident for maximum throughput.
 
-pub fn residua_xor<const BUF_LEN0: usize, const BUF_LEN1: usize>(
+pub fn residual_xor<const BUF_LEN0: usize, const BUF_LEN1: usize>(
     upper: &mut [u64; BUF_LEN0],
     lower: &[u64; BUF_LEN1],
 ) {
