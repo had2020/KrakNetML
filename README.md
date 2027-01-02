@@ -8,7 +8,7 @@
 cargo add krak_net_ml
 ```
 
-A zero-dependency, bitwise neural network framework in Rust. All forward passes and evolutionary training loops execute strictly on discrete integer arithmetic—`XOR`, `AND`, bit-shifts, masks, and hardware `POPCNT` (`count_ones`). No floating-point MACs. No external crates beyond `std`.
+A zero-dependency, bitwise neural network framework in Rust. All forward passes and evolutionary training loops execute strictly on discrete integer arithmetic `XOR`, `AND`, bit-shifts, masks, and hardware `POPCNT` (`count_ones`). No floating-point MACs. No external crates beyond `std`.
 
 ## Core Architecture
 
@@ -132,18 +132,18 @@ Licensed under BSD 3-Clause License
 
 ## Auditing done for no-std
 
-Installing target
+Installing a test no-std target for compiling
 ``` bash
 rustup target add thumbv7em-none-eabihf
 cargo check --no-default-features --target thumbv7em-none-eabihf
 ```
 
-Quick compiler check  
+Quick compiler checking
 ```bash
 cargo rustc --example no_std_checker --no-default-features --target thumbv7em-none-eabihf -- --emit=obj
 ```
 
-Compiling to test in Qemu
+Compiling to test for UB in Qemu
 ```bash
 cargo rustc \
   --example no_std_checker \
